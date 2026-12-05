@@ -31,6 +31,8 @@ const PROP = {
 };
 
 const REVIEW_HEADERS = ['Nhận lúc', 'Ngày', 'Giờ', 'Tên Zalo', 'Tên CTV', 'Đơn Hàng', 'Lý do', 'Duyệt', 'Trạng thái'];
+const LOG_HEADERS = ['Thời điểm', 'Chế độ', 'Tin nhận', 'Trùng (bỏ)', 'Tin mới', 'Đơn đã ghi', 'Cần kiểm tra', 'Bỏ qua', 'Dòng đã ghi / Lỗi',
+  'Thời gian chạy (giây)', 'Từng bước (giây)'];
 
 // ===================== Web App =====================
 
@@ -54,23 +56,50 @@ function doPost(e) {
     return json_({ ok: false, error: 'Thiếu danh sách tin nhắn.' });
   }
 
+  const timer = newTimer_();
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) {
     return json_({ ok: false, error: 'Đang có lần chạy khác, thử lại sau ít giây.' });
   }
+  timer.lap('chờ lần chạy khác');
   try {
-    const result = processMessages_(body.messages, { dryRun: !!body.dryRun, group: String(body.group || '') });
+    const result = processMessages_(body.messages, { dryRun: !!body.dryRun, group: String(body.group || ''), timer: timer });
     console.log(JSON.stringify(Object.assign({}, result, { details: undefined })));
     return json_(result);
   } catch (err) {
     console.error(err);
     try {
-      appendLog_(ensureAuxSheets_(getSpreadsheet_()).log, { mode: body.dryRun ? 'Xem trước' : 'Ghi', error: String(err) });
+      appendLog_(ensureAuxSheets_(getSpreadsheet_()).log, { mode: body.dryRun ? 'Xem trước' : 'Ghi', error: String(err) }, timer);
     } catch (ignored) { /* không ghi được log thì thôi, vẫn trả lỗi về */ }
     return json_({ ok: false, error: String(err && err.message || err) });
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Đo thời gian từng bước để biết lần ghi chậm ở đâu (kết quả ghi vào tab Nhật ký).
+ * Apps Script gom các lệnh ghi lại và chỉ gửi đi (rồi chờ Sheet tính lại công thức) khi có lệnh đọc sau đó,
+ * nên lap() gọi SpreadsheetApp.flush() để thời gian ghi và tính lại công thức tính đúng vào bước vừa làm.
+ */
+function newTimer_() {
+  const start = Date.now();
+  let last = start;
+  const steps = [];
+  return {
+    lap(name) {
+      SpreadsheetApp.flush();
+      const now = Date.now();
+      steps.push(name + ' ' + secs_(now - last));
+      last = now;
+    },
+    total: () => Number(secs_(Date.now() - start)),
+    steps: () => steps.join(', '),
+  };
+}
+
+function secs_(ms) {
+  return (ms / 1000).toFixed(1);
 }
 
 function json_(obj) {
@@ -80,9 +109,11 @@ function json_(obj) {
 // ===================== Xử lý chính =====================
 
 function processMessages_(raw, opts) {
+  const timer = opts.timer || newTimer_();
   const ss = getSpreadsheet_();
   const aux = ensureAuxSheets_(ss);
   const main = getMainSheet_(ss); // kiểm tra cấu hình ngay cả khi chỉ xem trước
+  timer.lap('mở Sheet');
 
   const messages = raw.map(sanitizeMessage_).filter(Boolean);
   messages.forEach(m => { m.key = messageKey_(m, opts.group); });
@@ -101,7 +132,9 @@ function processMessages_(raw, opts) {
   });
 
   const ctv = loadCtvMap_(aux.ctvMap);
-  const results = classifyMessages_(fresh, ctv.map, CONFIG, getCtvChoices_(main, findHeaders_(main)));
+  const ctvChoices = getCtvChoices_(main, findHeaders_(main));
+  timer.lap('đọc tin đã xử lý + CTV');
+  const results = classifyMessages_(fresh, ctv.map, CONFIG, ctvChoices);
 
   const userSkipped = applyUserSkips_(results, new Set(fresh.filter(m => m.userSkip).map(m => m.key)));
   const orders = results.filter(r => r.result === 'order');
@@ -110,13 +143,23 @@ function processMessages_(raw, opts) {
 
   // Thêm sẵn tên Zalo chưa có vào CTV_Map (cột Tên CTV để trống) để anh điền, kể cả khi xem trước.
   addMissingCtvNames_(aux.ctvMap, results, ctv.allNames);
+  timer.lap('tách đơn + CTV_Map');
 
   let rows = [];
   if (!opts.dryRun) {
-    if (orders.length) rows = sortOrdersByDate_(main, appendOrders_(main, orders));
-    if (reviews.length) appendReviews_(aux.review, reviews);
+    if (orders.length) {
+      const added = appendOrders_(main, orders);
+      timer.lap('ghi đơn mới');
+      rows = sortOrdersByDate_(main, added);
+      timer.lap('sắp xếp theo ngày');
+    }
+    if (reviews.length) {
+      appendReviews_(aux.review, reviews);
+      timer.lap('ghi Cần kiểm tra');
+    }
     markProcessed_(aux.processed, results);
     pruneProcessed_(aux.processed);
+    timer.lap('chống trùng');
   }
 
   const summary = {
@@ -133,7 +176,8 @@ function processMessages_(raw, opts) {
     userSkipped: userSkipped,
     rows: rows,
   };
-  if (!opts.dryRun) appendLog_(aux.log, Object.assign({ mode: 'Ghi' }, summary));
+  summary.seconds = timer.total();
+  appendLog_(aux.log, Object.assign({ mode: opts.dryRun ? 'Xem trước' : 'Ghi' }, summary), timer);
 
   // cids: vị trí các tin (trong danh sách userscript gửi lên) thuộc từng dòng, để userscript biết bỏ chọn tin nào.
   const cidByKey = new Map(fresh.map(m => [m.key, m.cid]));
@@ -536,7 +580,7 @@ function ensureAuxSheets_(ss) {
   return {
     review: get(CONFIG.REVIEW_SHEET, REVIEW_HEADERS),
     ctvMap: get(CONFIG.CTV_MAP_SHEET, ['Tên Zalo (người gửi)', 'Tên CTV ghi vào Sheet']),
-    log: get(CONFIG.LOG_SHEET, ['Thời điểm', 'Chế độ', 'Tin nhận', 'Trùng (bỏ)', 'Tin mới', 'Đơn đã ghi', 'Cần kiểm tra', 'Bỏ qua', 'Dòng đã ghi / Lỗi']),
+    log: get(CONFIG.LOG_SHEET, LOG_HEADERS),
     processed: get(CONFIG.PROCESSED_SHEET, ['Khóa tin', 'Xử lý lúc', 'Kết quả', 'Tên Zalo'], true),
   };
 }
@@ -602,11 +646,16 @@ function appendReviews_(sheet, reviews) {
   sheet.getRange(start, REVIEW_HEADERS.indexOf('Duyệt') + 1, rows.length, 1).insertCheckboxes();
 }
 
-function appendLog_(sheet, s) {
+function appendLog_(sheet, s, timer) {
+  // Tab Nhật ký tạo từ bản cũ chưa có 2 cột thời gian: thêm tiêu đề còn thiếu.
+  if (sheet.getLastColumn() < LOG_HEADERS.length) {
+    sheet.getRange(1, 1, 1, LOG_HEADERS.length).setValues([LOG_HEADERS]).setFontWeight('bold');
+  }
   sheet.appendRow([
     new Date(), s.mode || '', s.received || 0, s.duplicates || 0, s.newMessages || 0,
     s.written || 0, s.review || 0, s.skipped || 0,
     s.error ? 'LỖI: ' + s.error : (s.rows && s.rows.length ? 'Dòng ' + s.rows[0] + '–' + s.rows[s.rows.length - 1] : ''),
+    timer ? timer.total() : '', timer ? timer.steps() : '',
   ]);
 }
 

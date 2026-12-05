@@ -171,7 +171,7 @@ Sau mỗi lần ghi (từ Zalo hoặc duyệt tay), script **tự sắp xếp ta
 
 ### Xem nhật ký
 
-Tab **Nhật ký** ghi mỗi lần chạy: số tin nhận, số tin trùng, số đơn đã ghi, số đơn cần kiểm tra, số tin bỏ qua, dòng đã ghi, hoặc lỗi nếu có. Chi tiết kỹ thuật xem ở Apps Script → **Lần thực thi**.
+Tab **Nhật ký** ghi mỗi lần chạy (cả Xem trước lẫn Ghi): số tin nhận, số tin trùng, số đơn đã ghi, số đơn cần kiểm tra, số tin bỏ qua, dòng đã ghi, hoặc lỗi nếu có. Hai cột cuối cho biết lần chạy đó mất bao nhiêu giây và từng bước mất bao lâu (vd. `ghi đơn mới 0.8, sắp xếp theo ngày 4.2, …`), để biết chậm ở đâu. Chi tiết kỹ thuật xem ở Apps Script → **Lần thực thi**.
 
 ---
 
