@@ -12,7 +12,7 @@ Lấy đơn CTV gửi trong nhóm Zalo và ghi vào Google Sheet, thay cho việ
                                            └──────────────────────────────┘
 ```
 
-- **Chỉ đọc Zalo**: script chỉ đọc chữ các tin Zalo Web đã tải trong trang. Nó không gửi tin, không bấm gì trong nhóm và không gọi máy chủ Zalo.
+- **Chỉ đọc Zalo**: script chỉ đọc chữ các tin Zalo Web đã tải trong trang. Nó không gửi tin, không bấm gì trong nhóm và không gọi máy chủ Zalo. (Phần **Bot Zalo** báo tin là kênh riêng, dùng API chính thức của Zalo Bot Creator, không đụng tài khoản Zalo của anh.)
 - **Chỉ ghi 3 cột**: `Ngày`, `Đơn Hàng` (nguyên văn tin của CTV) và `Tên CTV`. Mã đơn, tổng tiền, chiết khấu... vẫn do công thức của Sheet tự tính.
 - **Không ghi trùng**: tin nào đã xử lý thì lần sau bỏ qua, kể cả khi anh bấm Ghi nhiều lần.
 - **Không đoán bừa**: tin thiếu thông tin được ghi sang tab **Cần kiểm tra** để anh duyệt tay.
@@ -169,6 +169,45 @@ Sau khi sửa xong, tick ô **Duyệt** và chọn **Đơn Zalo → Chuyển cá
 
 Sau mỗi lần ghi (từ Zalo hoặc duyệt tay), script **tự sắp xếp tab đơn hàng theo ngày**. Script chỉ đổi chỗ 3 cột Ngày / Đơn Hàng / Tên CTV, không đụng công thức. Đơn cùng ngày giữ thứ tự cũ. Vì Mã Đơn đánh theo số dòng nên Mã Đơn có thể đổi sau khi sắp xếp. Nếu anh tự gõ hay sửa đơn trong tab đơn hàng thì chọn **Đơn Zalo → Sắp xếp đơn theo ngày** để sắp lại.
 
+### Thông báo qua Bot Zalo (tùy chọn)
+
+Bot nhắn riêng cho anh trên Zalo:
+
+- **Tổng kết đơn ngày hôm trước, khoảng 2h sáng** (Google chạy trong khoảng 2:00–3:00): số đơn, Tổng tiền hàng và Chiết khấu (CTV) theo từng CTV của trọn ngày hôm trước, và số tin còn chờ duyệt ở tab Cần kiểm tra.
+- **Nhắc ghi đơn khoảng 23h30**: chỉ khi đã hơn 1 tiếng chưa có lần Ghi nào (hoặc cả ngày chưa ghi).
+- **Tin cần kiểm tra**: ngay sau lần Ghi có tin bị đưa sang tab Cần kiểm tra (kèm tên người gửi và lý do).
+- **Lỗi khi ghi**: ví dụ bảng hết dòng công thức.
+- (Tắt sẵn) **Số đơn sau mỗi lần Ghi**: bật bằng **Đơn Zalo → Bot Zalo → Bật/tắt báo sau mỗi lần Ghi**.
+
+Cài đặt:
+
+1. Trong app Zalo, tìm OA **Zalo Bot Manager** → **Tạo bot**. Tên bot phải bắt đầu bằng "Bot". Zalo sẽ nhắn **Bot Token** cho anh. **Không gửi token cho ai**: có token là nhắn tin được dưới tên bot.
+2. Trong Sheet, chọn **Đơn Zalo → Bot Zalo (thông báo) → Cài bot / thêm người nhận**. Lần đầu Google sẽ hỏi cấp thêm quyền (gửi dữ liệu ra ngoài để gọi Zalo, và chạy theo lịch): bấm **Cho phép**.
+3. Dán Bot Token, bấm OK. Ở hộp thoại tiếp theo bấm OK, rồi **trong vòng 40 giây** nhắn bot một tin bất kỳ (ví dụ "hi"). Bot sẽ trả lời "Đã kết nối".
+4. Muốn thêm người nhận khác: chạy lại mục đó, **để trống ô token**, và người đó nhắn bot trong lúc chờ.
+
+Thử ngay: **Đơn Zalo → Bot Zalo → Gửi tổng kết hôm nay ngay**. Muốn ngừng hẳn: **Tắt bot**.
+
+**Hỏi bot**: chọn **Đơn Zalo → Bot Zalo → Bật/tắt trả lời khi nhắn bot**, rồi nhắn bot:
+
+| Nhắn | Bot trả lời |
+|---|---|
+| `hôm nay` / `hôm qua` (hoặc `hn` / `hq`) | Tổng kết ngày: số đơn, tiền hàng, chiết khấu CTV theo từng CTV |
+| `tuần này` / `tuần trước` | Đối soát CTV từ thứ 2 đến Chủ nhật, để thanh toán |
+| `ctv Lan`, `ctv Lan tuần trước`, `ctv Lan hôm qua` | Riêng 1 CTV (mặc định tuần này): tổng số đơn, tiền hàng, chiết khấu, chia theo từng ngày. Gõ một phần tên, không dấu cũng được; khớp nhiều CTV thì bot liệt kê tên để gõ rõ hơn |
+| `tìm 0912345678`, `tìm phenika` (hoặc gửi riêng SĐT) | Tối đa 5 đơn khớp, mới nhất trước, kèm Mã Đơn, ngày, CTV, tiền và nội dung đơn. Tìm cả tin còn chờ ở tab Cần kiểm tra |
+| `gửi nhóm hôm qua` / `gửi nhóm hôm nay` / `gửi nhóm tuần` / `gửi nhóm tuần trước` | Bản xem trước bảng chiết khấu sẽ gửi vào nhóm CTV. Nhắn `ok` trong 30 phút thì bot mới gửi vào nhóm, `hủy` để bỏ |
+| `bỏ nhóm Hoa, Cúc` / `thêm nhóm Cúc` / `bỏ nhóm` | Không đưa các CTV này vào tin gửi nhóm (số liệu của họ chỉ hiện trong bản xem trước để anh gửi riêng) / đưa lại / xem danh sách |
+| tin khác | Hướng dẫn |
+
+**Gửi vào nhóm CTV**: thêm bot vào nhóm CTV, rồi trong nhóm nhắn `@<tên bot> hi` (phải nhắc tên bot). Bot nhận nhóm đó và nhắn riêng cho anh "Đã nhận nhóm CTV". Tin gửi nhóm là **ảnh bảng** (cột #, CTV, Số đơn, Chiết khấu) chỉ có số đơn và Chiết khấu (CTV) của từng CTV (không có tiền hàng), 3 người đầu có 🥇🥈🥉. Ảnh được vẽ bằng một file Google Slides tạm (tự bỏ vào thùng rác sau khi chụp), nên lần đầu Google sẽ hỏi thêm quyền Google Slides và Google Drive: chạy một mục trong menu Bot Zalo để cấp. Không vẽ được ảnh thì bot gửi dạng chữ. Bot không trả lời trong nhóm; CTV nhắc bot trong nhóm thì bot im lặng. Bot vào nhóm là tính năng thử nghiệm (Beta) của Zalo.
+
+Gõ có dấu hay không dấu đều được. Tiền lấy từ các cột công thức **Tổng tiền hàng** và **Chiết khấu (CTV)** của tab đơn hàng (giống tab Tổng CK). Bot chỉ đọc được đơn còn trong tab đơn hàng: tuần trước đã xóa khỏi DATA thì bot không xem và không tìm được nữa.
+
+Bot chỉ trả lời người đã được thêm làm người nhận, người lạ nhắn thì bot im lặng. Khi bật chế độ này, Zalo chuyển tin nhắn gửi bot tới Web App (kèm một mã bí mật riêng). Sheet mở thử URL Web App trước khi đăng ký; nếu không chắc đúng, nó sẽ hỏi anh dán URL giống ở Cài đặt của khung Đơn Zalo. Bot không trả lời thì chọn **Kiểm tra trả lời tin nhắn** để xem Zalo có gửi tin tới không.
+
+Bot Token và danh sách người nhận nằm trong Thuộc tính tập lệnh, không nằm trong code. Mỗi tin bot gửi bị trừ vào **hạn mức tin hằng tháng** của bot (xem gói ở Zalo Bot Creator), nên bot chỉ báo khi có việc. Gửi thông báo lỗi thì đơn vẫn ghi bình thường.
+
 ### Xem nhật ký
 
 Tab **Nhật ký** ghi mỗi lần chạy (cả Xem trước lẫn Ghi): số tin nhận, số tin trùng, số đơn đã ghi, số đơn cần kiểm tra, số tin bỏ qua, dòng đã ghi, hoặc lỗi nếu có. Hai cột cuối cho biết lần chạy đó mất bao nhiêu giây và từng bước mất bao lâu (vd. `ghi đơn mới 0.8, sắp xếp theo ngày 4.2, …`), để biết chậm ở đâu. Chi tiết kỹ thuật xem ở Apps Script → **Lần thực thi**.
@@ -196,6 +235,7 @@ Muốn chỉnh quy tắc (vd. đổi 5 phút) thì sửa phần `CONFIG` ở đ�
 
 - Mã bí mật nằm trong **Thuộc tính tập lệnh** của Apps Script, không nằm trong code. URL và mã ở phía trình duyệt nằm trong bộ nhớ của Tampermonkey. Trong thư mục này **không có file nào chứa bí mật**, và `.gitignore` đã chặn `.env` và các file cấu hình cá nhân.
 - Nếu lỡ để lộ mã: chọn **Đơn Zalo → Tạo mã bí mật mới**, rồi nhập lại trong **Cài đặt** của userscript.
+- Nếu lỡ để lộ **Bot Token**: tạo lại token trong Zalo Bot Creator, rồi chạy **Đơn Zalo → Bot Zalo → Cài bot** và dán token mới (danh sách người nhận sẽ phải lấy lại).
 - Trang Zalo là dữ liệu không tin cậy. Script chỉ hiển thị tin bằng chữ thường, không chạy nội dung tin nhắn như code.
 
 ## Giới hạn và rủi ro (đọc trước khi dùng)
@@ -217,6 +257,7 @@ Muốn chỉnh quy tắc (vd. đổi 5 phút) thì sửa phần `CONFIG` ở đ�
 | Ngày bị lệch 1 ngày | Kiểm tra múi giờ dự án Apps Script (Bước 2, mục 5) |
 | "chỉ có công thức đến dòng 1228" | Bảng DATA đã đầy. Kéo dài bảng và các cột công thức (B, D, E, G) xuống thêm, rồi Ghi lại |
 | Đã xóa đơn ở DATA để làm lại, nhưng gom lại thì toàn báo "trùng" | Script vẫn nhớ các tin đã xử lý. Chọn **Đơn Zalo → Làm lại từ đầu**, rồi trên Zalo Web bấm **Xóa bộ nhớ tạm** và gom lại. Chỉ làm khi DATA đã xóa sạch đơn cũ |
+| Bot Zalo không nhắn gì | Chạy **Đơn Zalo → Bot Zalo → Gửi tổng kết hôm nay ngay** để xem lỗi. "mã 401": token sai hoặc đã tạo lại. "mã 429": hết hạn mức tin của tháng. Lỗi khi tự gửi lúc 2h sáng hoặc 23h30 xem ở Apps Script → **Lần thực thi** |
 | Đơn thật bị "Bỏ qua" | Tin chưa đúng mẫu nhận diện (xem mục "Script nhận ra đơn bằng cách nào"). Gửi mẫu tin đã che SĐT cho người hỗ trợ để chỉnh quy tắc |
 
 ## Dành cho người sửa code

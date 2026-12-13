@@ -43,11 +43,11 @@ eq(classifyMessages_([msg('Lan CTV', '1 cơm thập cẩm 75k \n\nyoung house  
   '1 cơm thập cẩm 75k\n\nyoung house\n0900000001', 'bỏ dấu cách cuối dòng (tránh #N/A ở cột Tổng tiền hàng)');
 
 // --- tên CTV phải có trong ô chọn của cột Tên CTV ---
-const CHOICES = new Map([['lan', 'Lan'], ['quân-nhi', 'Quân-Nhi']]);
+const CHOICES = new Map([['lan', 'Lan'], ['phúc-vy', 'Phúc-Vy']]);
 const runC = (list, map) => classifyMessages_(list, map, CONFIG, CHOICES).map(r => [r.result, r.ctv]);
 eq(runC([msg('Lan CTV', ORDER_1)], MAP), [['order', 'Lan']], 'tên có trong ô chọn');
 eq(runC([msg('Minh', ORDER_1)], MAP), [['review', '']], 'tên không có trong ô chọn → cần kiểm tra');
-eq(runC([msg('Nhi', ORDER_1)], new Map([['nhi', 'quân-nhi']])), [['order', 'Quân-Nhi']], 'ghi đúng chữ hoa/thường theo ô chọn');
+eq(runC([msg('Vy', ORDER_1)], new Map([['vy', 'phúc-vy']])), [['order', 'Phúc-Vy']], 'ghi đúng chữ hoa/thường theo ô chọn');
 
 // --- thiếu trường bắt buộc ---
 eq(run([msg('Lan CTV', '1 đùi gà 33k')]), [['review', 'Lan', 1]], 'có món nhưng không SĐT/ship/link → cần kiểm tra');
@@ -125,6 +125,141 @@ eq(countExpired_([D(1), D(5), D(10), D(12)], CUT), 2, 'xóa các dòng trước 
 eq(countExpired_([D(1), D(11), D(2)], CUT), 1, 'dừng ở dòng đầu tiên chưa quá hạn');
 eq(countExpired_(['', D(1)], CUT), 0, 'dòng đầu trống thì không xóa gì');
 eq(countExpired_([], CUT), 0, 'tab trống');
+
+// --- thông báo Bot Zalo ---
+const SUM = { written: 3, mainSheet: 'Đơn', details: [
+  { result: 'order', sender: 'Lan', time: '10:00', reason: '' },
+  { result: 'review', sender: 'Minh', time: '10:05', reason: 'Không thấy SĐT, link bản đồ hoặc phí ship' },
+  { result: 'review', sender: '', time: '', reason: 'Không rõ người gửi' },
+] };
+eq(writeNotice_(SUM, false), '⚠️ 2 tin cần kiểm tra (xem tab Cần kiểm tra):\n• Minh lúc 10:05: Không thấy SĐT, link bản đồ hoặc phí ship\n• (không rõ người gửi): Không rõ người gửi',
+  'báo tin cần kiểm tra');
+eq(writeNotice_(SUM, true).split('\n')[0], '✅ Đã ghi 3 đơn mới vào tab "Đơn".', 'bật báo mỗi lần Ghi');
+eq(writeNotice_({ written: 0, details: [] }, true), '', 'không có gì thì không báo');
+eq(writeNotice_({ written: 2, details: [] }, false), '', 'tắt báo mỗi lần Ghi, không có tin cần kiểm tra');
+const many = { written: 0, details: Array.from({ length: 12 }, () => ({ result: 'review', sender: 'A', time: '', reason: 'x' })) };
+eq(writeNotice_(many, false).split('\n').slice(-1)[0], '… và 2 tin nữa.', 'chỉ liệt kê 10 tin cần kiểm tra');
+
+const ORD = [{ ctv: 'Lan', total: 100000, ck: 8000 }, { ctv: 'Minh', total: 250000, ck: 20000 }, { ctv: 'Lan', total: 60000, ck: 4800 }, { ctv: '', total: 0, ck: 0 }];
+eq(summaryText_('Tổng kết đơn ngày 13/12/2026', ORD, 2, true),
+  '📋 Tổng kết đơn ngày 13/12/2026\nTổng: 4 đơn – 410.000đ – CK CTV 32.800đ\n• Minh: 1 đơn – 250.000đ – CK 20.000đ\n• Lan: 2 đơn – 160.000đ – CK 12.800đ\n• (chưa có Tên CTV): 1 đơn – 0đ – CK 0đ\n⚠️ Còn 2 tin chờ duyệt ở tab Cần kiểm tra.',
+  'tổng kết có tiền, xếp theo tiền');
+eq(summaryText_('T', ORD, 0, false), '📋 T\nTổng: 4 đơn\n• Lan: 2 đơn\n• (chưa có Tên CTV): 1 đơn\n• Minh: 1 đơn\n✓ Không còn tin nào chờ duyệt.', 'không có cột tiền → chỉ đếm đơn');
+eq(summaryText_('T', [], 0, true), '📋 T\nChưa có đơn nào được ghi.\n✓ Không còn tin nào chờ duyệt.', 'không có đơn');
+eq(formatVnd_(1234567), '1.234.567đ', 'định dạng tiền');
+eq(formatVnd_(0), '0đ', 'tiền 0');
+
+eq(weekDays_('2026-12-13'), ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'], 'tuần chứa Chủ nhật');
+eq(weekDays_('2026-12-14')[0], '2026-12-14', 'thứ 2 là đầu tuần');
+eq(weekDays_('2026-12-31').slice(-1)[0], '2027-01-03', 'tuần qua năm mới');
+
+const SO = [
+  { text: '1 cơm 40k\nship 5k\n0912 345 678\nCc Phenika', code: 'DH001' },
+  { text: '1 mì 45k\n+84987654321', code: 'DH002' },
+  { text: '1 trà 20k\n0912.345.678', code: 'DH003' },
+];
+eq(searchOrders_(SO, '0912345678').map(o => o.code), ['DH003', 'DH001'], 'tìm SĐT dù viết cách/chấm, mới nhất trước');
+eq(searchOrders_(SO, '0987654321').map(o => o.code), ['DH002'], '+84 khớp với 0');
+eq(searchOrders_(SO, 'phênika').map(o => o.code), ['DH001'], 'tìm chữ không phân biệt dấu, hoa/thường');
+eq(searchOrders_(SO, 'ab').length, 0, 'ít hơn 3 ký tự thì không tìm');
+eq(searchText_('xyz', [], true), '🔎 Không thấy đơn nào có "xyz" trong tab đơn hàng tuần này.', 'không thấy');
+eq(searchText_('0912', [{ code: 'DH003', dateLabel: '07/12', ctv: 'Lan', total: 20000, text: '1 trà 20k' }], true),
+  '🔎 "0912": 1 đơn\n\n1) DH003 – 07/12 – Lan – 20.000đ\n1 trà 20k', 'hiện kết quả tìm');
+
+eq(reminderText_('23:10', 20), '', 'vừa ghi xong thì không nhắc');
+eq(reminderText_('19:42', 230), '⏰ Lần ghi đơn cuối hôm nay lúc 19:42. Anh mở Zalo Web gom và ghi nốt đơn cuối ngày nhé.', 'lâu chưa ghi thì nhắc');
+eq(reminderText_('', Infinity).startsWith('⏰ Hôm nay chưa có lần ghi đơn nào'), true, 'cả ngày chưa ghi');
+
+eq(splitText_('abc\ndef\ngh', 7), ['abc\ndef', 'gh'], 'cắt tin ở chỗ xuống dòng');
+eq(splitText_('abcdefghij', 4), ['abcd', 'efgh', 'ij'], 'dòng quá dài thì cắt cứng');
+eq(splitText_('ngắn', 2000), ['ngắn'], 'tin ngắn giữ nguyên');
+
+const cmdOf = s => parseBotCommand_(s).cmd;
+eq(['hôm nay', 'Hôm Nay', '/homnay', 'hom nay', ' HÔM NAY ', 'hn', 'hôm nay?'].map(cmdOf), Array(7).fill('today'), 'lệnh hôm nay');
+eq(['hôm qua', 'Hom qua', 'hq'].map(cmdOf), ['yesterday', 'yesterday', 'yesterday'], 'lệnh hôm qua');
+eq(['tuần này', 'Tuan nay', 'tuần', 'đối soát'].map(cmdOf), Array(4).fill('week'), 'lệnh tuần này');
+eq(['tuần trước', 'tuan truoc'].map(cmdOf), ['lastweek', 'lastweek'], 'lệnh tuần trước');
+eq(parseBotCommand_('Tìm Phenika'), { cmd: 'search', arg: 'Phenika' }, 'lệnh tìm giữ nguyên chữ cần tìm');
+eq(parseBotCommand_('tra 0912 345 678'), { cmd: 'search', arg: '0912 345 678' }, 'lệnh tra');
+eq(parseBotCommand_('0912345678'), { cmd: 'search', arg: '0912345678' }, 'gửi riêng SĐT là tìm');
+eq(['hi', '', 'hôm nay có đơn không', 'timeline'].map(cmdOf), ['help', 'help', 'help', 'help'], 'tin khác → hướng dẫn');
+
+eq(maskUrls_('{"url":"https://script.google.com/macros/s/AKfycbxEXAMPLE0000/exec?bot=deadbeef"}'),
+  '{"url":"https://script.google.com/macros/s/AKfycb…/exec?bot=***"}', 'che mã bí mật và ID Web App');
+
+const P = s => parseBotCommand_(s);
+eq(P('gửi nhóm hôm qua'), { cmd: 'group', period: { kind: 'day', n: 1 } }, 'gửi nhóm hôm qua');
+eq(P('Gui nhom tuan'), { cmd: 'group', period: { kind: 'week', n: 0 } }, 'gửi nhóm tuần');
+eq(P('gửi nhóm tuần trước'), { cmd: 'group', period: { kind: 'week', n: 1 } }, 'gửi nhóm tuần trước');
+eq(P('gửi nhóm hn'), { cmd: 'group', period: { kind: 'day', n: 0 } }, 'gửi nhóm hôm nay');
+eq(P('gửi nhóm'), { cmd: 'group', period: null }, 'gửi nhóm thiếu ngày → hướng dẫn');
+eq(['ok', 'OK', 'Đồng ý', 'oke'].map(cmdOf), Array(4).fill('confirm'), 'xác nhận gửi');
+eq(['hủy', 'Huy', 'thôi'].map(cmdOf), Array(3).fill('cancel'), 'hủy gửi');
+eq(cmdOf('chọn nhóm'), 'pickgroup', 'chọn nhóm');
+eq(groupSummaryText_('Chiết khấu CTV ngày 13/12/2026', ORD.concat([{ ctv: 'Hoa', ck: 1000 }, { ctv: 'Tú', ck: 500 }]), true),
+  '📣 Chiết khấu CTV ngày 13/12/2026\nTổng: 6 đơn\n🥇 Minh: 1 đơn – 20.000đ\n🥈 Lan: 2 đơn – 12.800đ\n🥉 Hoa: 1 đơn – 1.000đ\n• Tú: 1 đơn – 500đ',
+  'tin gửi nhóm: chỉ chiết khấu, có huy chương, bỏ dòng chưa có Tên CTV');
+eq(groupSummaryText_('X', [], true), '📣 X\nChưa có đơn nào.', 'tin gửi nhóm khi không có đơn');
+
+const GO = [{ ctv: 'Hoa❤️', ck: 5000 }, { ctv: 'Cúc', ck: 3000 }, { ctv: 'Lan', ck: 2000 }, { ctv: 'Bảo-Khánh Linh', ck: 1000 }];
+eq(groupSummaryText_('X', GO, true, ['Hoa', 'cúc', 'Bao Khanh Linh']), '📣 X\nTổng: 1 đơn\n🥇 Lan: 1 đơn – 2.000đ', 'bỏ CTV gửi riêng khỏi tin nhóm (không phân biệt dấu, emoji)');
+eq(excludedText_(GO, true, ['Hoa', 'Cúc']), '🙈 Không có trong tin nhóm (anh gửi riêng):\n• Hoa❤️: 1 đơn – 5.000đ\n• Cúc: 1 đơn – 3.000đ', 'số liệu CTV gửi riêng');
+eq(excludedText_(GO, true, []), '', 'không bỏ ai');
+eq(P('bỏ nhóm Hoa, Cúc, Bảo-Khánh Linh, Phúc-Vy'), { cmd: 'exclude', names: ['Hoa', 'Cúc', 'Bảo-Khánh Linh', 'Phúc-Vy'] }, 'lệnh bỏ nhóm');
+eq(P('thêm nhóm Cúc'), { cmd: 'include', names: ['Cúc'] }, 'lệnh thêm nhóm');
+eq(P('bỏ nhóm'), { cmd: 'exclude', names: [] }, 'bỏ nhóm không tên → xem danh sách');
+
+eq(maskToken_('Địa chỉ không khả dụng: https://bot-api.zaloplatforms.com/bot111111:FakeTokenAbcXyz/sendMessage'),
+  'Địa chỉ không khả dụng: https://bot-api.zaloplatforms.com/bot***/sendMessage', 'che Bot Token trong thông báo lỗi');
+
+eq(groupTableRows_(GO, true, ['Hoa']), { count: 3, rows: [
+  { rank: '🥇', name: 'Cúc', n: 1, ck: 3000 }, { rank: '🥈', name: 'Lan', n: 1, ck: 2000 }, { rank: '🥉', name: 'Bảo-Khánh Linh', n: 1, ck: 1000 }] },
+  'dòng bảng ảnh: bỏ CTV gửi riêng, huy chương');
+const TR = tableRequests_('p1', 'T', 'Tổng: 2 đơn', [{ rank: '🥇', name: 'Lan', n: 2, ck: 9600 }], true);
+eq(TR.filter(r => r.insertText && r.insertText.cellLocation).map(r => r.insertText.text), ['#', 'CTV', 'Số đơn', 'Chiết khấu', '🥇', 'Lan', '2', '9.600đ'], 'bảng ảnh có đủ tiêu đề cột và số liệu');
+eq(TR.find(r => r.createTable).createTable.rows, 2, 'bảng ảnh: 1 dòng tiêu đề + 1 dòng CTV');
+eq(tableHeight_(16), 84 + 17 * 28 + 24, 'chiều cao trang theo số dòng');
+
+// --- xem riêng 1 CTV ---
+const W0 = { kind: 'week', n: 0 };
+eq(parseBotCommand_('ctv Lan'), { cmd: 'ctv', arg: 'Lan', period: W0 }, 'ctv: mặc định tuần này');
+eq(parseBotCommand_('CTV ngo ha tuần trước'), { cmd: 'ctv', arg: 'ngo ha', period: { kind: 'week', n: 1 } }, 'ctv … tuần trước');
+eq(parseBotCommand_('ctv Bảo-Khánh Linh tuần trước'), { cmd: 'ctv', arg: 'Bảo-Khánh Linh', period: { kind: 'week', n: 1 } }, 'ctv: tên có gạch nối');
+eq(parseBotCommand_('ctv Hoa ❤️ hôm qua'), { cmd: 'ctv', arg: 'Hoa ❤️', period: { kind: 'day', n: 1 } }, 'ctv: tên có emoji + hôm qua');
+eq(parseBotCommand_('ctv tùng hôm nay'), { cmd: 'ctv', arg: 'tùng', period: { kind: 'day', n: 0 } }, 'ctv … hôm nay');
+eq(parseBotCommand_('ctv'), { cmd: 'ctv', arg: '', period: W0 }, 'ctv không tên');
+eq(parseBotCommand_('ctv tuần'), { cmd: 'ctv', arg: '', period: W0 }, 'ctv chỉ có thời gian');
+eq(cmdOf('ctvabc'), 'help', 'ctv phải cách tên');
+
+const NAMES = ['Ngô Hà', 'Nguyễn Thị Hạnh', 'Lê Thu Hằng', 'Lê Văn Tùng', 'Hoa❤️', 'Bảo-Khánh Linh', 'Ngô Hà'];
+eq(pickCtv_(NAMES, 'ha'), { name: 'Ngô Hà' }, 'trùng nguyên chữ thắng chứa chuỗi');
+eq(pickCtv_(NAMES, 'Ngô Hà'), { name: 'Ngô Hà' }, 'trùng cả tên');
+eq(pickCtv_(NAMES, 'tung'), { name: 'Lê Văn Tùng' }, 'gõ một chữ không dấu');
+eq(pickCtv_(NAMES, 'hoa'), { name: 'Hoa❤️' }, 'tên có emoji');
+eq(pickCtv_(NAMES, 'khanh linh'), { name: 'Bảo-Khánh Linh' }, 'tên có gạch nối');
+eq(pickCtv_(NAMES, 'le'), { many: ['Lê Thu Hằng', 'Lê Văn Tùng'] }, 'khớp nhiều CTV');
+eq(pickCtv_(NAMES, 'han'), { many: ['Bảo-Khánh Linh', 'Lê Thu Hằng', 'Nguyễn Thị Hạnh'] }, 'chứa chuỗi khớp nhiều');
+eq(pickCtv_(NAMES, 'xyz'), { none: true }, 'không khớp');
+eq(pickCtv_(['Ngô Hà', 'Ngô  Hà '], 'ngo'), { name: 'Ngô Hà' }, 'cùng CTV khác dấu cách tính là 1');
+eq(pickCtv_(NAMES, '❤️'), { none: true }, 'chỉ emoji');
+
+const CD = [
+  { date: '2026-12-15', total: 100000, ck: 8000 },
+  { date: '2026-12-14', total: 50000, ck: 4000 },
+  { date: '2026-12-15', total: 30000, ck: 2400 },
+];
+eq(ctvDetailText_('Ngô Hà', 'tuần 14/12 – 20/12/2026', CD, true, true),
+  '👤 Ngô Hà – tuần 14/12 – 20/12/2026\nTổng: 3 đơn – 180.000đ – CK 14.400đ\n\nT2 14/12: 1 đơn – 50.000đ – CK 4.000đ\nT3 15/12: 2 đơn – 130.000đ – CK 10.400đ',
+  'xem CTV theo tuần, chia ngày');
+eq(ctvDetailText_('Ngô Hà', 'ngày 15/12/2026', CD.slice(0, 1), true, false),
+  '👤 Ngô Hà – ngày 15/12/2026\nTổng: 1 đơn – 100.000đ – CK 8.000đ', 'xem CTV 1 ngày');
+eq(ctvDetailText_('Ngô Hà', 'tuần 14/12 – 20/12/2026', CD, false, true).split('\n')[3], 'T2 14/12: 1 đơn', 'không có cột tiền');
+eq(ctvMissingText_('hoa', 'Hoa❤️', 'tuần 14/12 – 20/12/2026', W0),
+  '👤 Hoa❤️ chưa có đơn nào trong tuần 14/12 – 20/12/2026.\nXem tuần trước: nhắn "ctv hoa tuần trước".', 'đầu tuần mới: gợi ý tuần trước');
+eq(ctvMissingText_('hoa', 'Hoa❤️', 'ngày 14/12/2026', { kind: 'day', n: 0 }).split('\n')[1], 'Xem hôm qua: nhắn "ctv hoa hôm qua".', 'gợi ý hôm qua');
+eq(ctvMissingText_('hoa', 'Hoa❤️', 'tuần 07/12 – 13/12/2026', { kind: 'week', n: 1 }), '👤 Hoa❤️ chưa có đơn nào trong tuần 07/12 – 13/12/2026.', 'tuần trước: không gợi ý thêm');
+eq(ctvMissingText_('xyz', '', 'tuần 14/12 – 20/12/2026', W0), 'Không thấy CTV nào tên "xyz" trong tab đơn hàng.', 'không có CTV này');
+eq(ctvDetailText_('Ngô Hà', 'ngày 15/12/2026', [], true, false), '👤 Ngô Hà – ngày 15/12/2026\nChưa có đơn nào.', 'CTV chưa có đơn');
 
 print('\n' + passed + ' đạt, ' + failed + ' lỗi');
 if (failed) throw new Error('Có test lỗi');
