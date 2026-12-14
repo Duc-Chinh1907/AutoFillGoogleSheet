@@ -185,6 +185,7 @@ Cài đặt:
 2. Trong Sheet, chọn **Đơn Zalo → Bot Zalo (thông báo) → Cài bot / thêm người nhận**. Lần đầu Google sẽ hỏi cấp thêm quyền (gửi dữ liệu ra ngoài để gọi Zalo, và chạy theo lịch): bấm **Cho phép**.
 3. Dán Bot Token, bấm OK. Ở hộp thoại tiếp theo bấm OK, rồi **trong vòng 40 giây** nhắn bot một tin bất kỳ (ví dụ "hi"). Bot sẽ trả lời "Đã kết nối".
 4. Muốn thêm người nhận khác: chạy lại mục đó, **để trống ô token**, và người đó nhắn bot trong lúc chờ.
+5. Muốn bỏ một người nhận: **Đơn Zalo → Bot Zalo → Bỏ người nhận**, gõ số thứ tự người cần bỏ. Người đã bỏ nhắn bot thì bot không trả lời nữa.
 
 Thử ngay: **Đơn Zalo → Bot Zalo → Gửi tổng kết hôm nay ngay**. Muốn ngừng hẳn: **Tắt bot**.
 
@@ -199,6 +200,7 @@ Thử ngay: **Đơn Zalo → Bot Zalo → Gửi tổng kết hôm nay ngay**. Mu
 | `tìm 0912345678`, `tìm phenika` (hoặc gửi riêng SĐT) | Tối đa 5 đơn khớp, mới nhất trước, kèm Mã Đơn, ngày, CTV, tiền và nội dung đơn. Tìm cả tin còn chờ ở tab Cần kiểm tra |
 | `gửi nhóm hôm qua` / `gửi nhóm hôm nay` / `gửi nhóm tuần` / `gửi nhóm tuần trước` | Bản xem trước bảng chiết khấu sẽ gửi vào nhóm CTV. Nhắn `ok` trong 30 phút thì bot mới gửi vào nhóm, `hủy` để bỏ |
 | `bỏ nhóm Hoa, Cúc` / `thêm nhóm Cúc` / `bỏ nhóm` | Không đưa các CTV này vào tin gửi nhóm (số liệu của họ chỉ hiện trong bản xem trước để anh gửi riêng) / đưa lại / xem danh sách |
+| `hạn mức` (hoặc `đếm tin`) | Số tin bot đã gửi trong tháng, chia theo việc (trả lời, tổng kết 2h, gửi nhóm…) và loại (chữ, ảnh, file), kèm các tháng trước. Bot bắt đầu đếm từ khi có lệnh này |
 | tin khác | Hướng dẫn |
 
 **Gửi vào nhóm CTV**: thêm bot vào nhóm CTV, rồi trong nhóm nhắn `@<tên bot> hi` (phải nhắc tên bot). Bot nhận nhóm đó và nhắn riêng cho anh "Đã nhận nhóm CTV". Tin gửi nhóm là **ảnh bảng** (cột #, CTV, Số đơn, Chiết khấu) chỉ có số đơn và Chiết khấu (CTV) của từng CTV (không có tiền hàng), 3 người đầu có 🥇🥈🥉. Ảnh khổ dọc, cao vừa đủ số CTV (không bị cắt dòng). Bot vẽ ảnh bằng một file Google Slides tạm, tạo từ một file PowerPoint trống đúng khổ (vì Slides không cho đặt khổ trang trực tiếp), chụp xong thì tự bỏ vào thùng rác. Cần bật 2 dịch vụ **Google Slides API** và **Drive API** trong Apps Script (**Dịch vụ → +**); lần đầu Google sẽ hỏi thêm quyền Google Slides và Google Drive: chạy một mục trong menu Bot Zalo để cấp. Không vẽ được ảnh thì bot gửi dạng chữ. Bot không trả lời trong nhóm; CTV nhắc bot trong nhóm thì bot im lặng. Bot vào nhóm là tính năng thử nghiệm (Beta) của Zalo.

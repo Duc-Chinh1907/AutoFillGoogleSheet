@@ -41,6 +41,7 @@ const PROP = {
   BOT_GROUP_PENDING: 'ZALO_BOT_GROUP_PENDING', // nhóm vừa nhắc bot, chờ anh nhắn "chọn nhóm"
   BOT_GROUP_DRAFT: 'ZALO_BOT_GROUP_DRAFT',     // JSON { text, at }: bản xem trước chờ anh nhắn "ok"
   BOT_GROUP_EXCLUDE: 'ZALO_BOT_GROUP_EXCLUDE', // JSON [tên CTV]: không đưa vào tin gửi nhóm (anh gửi riêng)
+  BOT_USAGE: 'ZALO_BOT_USAGE',                 // JSON số tin bot đã gửi trong tháng (xem usageAdd_)
 };
 
 const BOT = {
@@ -115,6 +116,7 @@ function doPost(e) {
     lock.releaseLock();
   }
   // Gửi sau khi nhả khóa, và chỉ khi có việc cần báo, để không làm chậm các lần ghi khác.
+  botPurpose_ = 'Báo sau khi Ghi';
   if (notice) notifyZalo_(notice);
   return json_(response);
 }
@@ -718,6 +720,7 @@ function onOpen() {
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('Bot Zalo (thông báo)')
       .addItem('Cài bot / thêm người nhận', 'caiBotZalo')
+      .addItem('Bỏ người nhận', 'boNguoiNhan')
       .addItem('Gửi tổng kết hôm nay ngay', 'guiTongKetTuMenu')
       .addItem('Bật/tắt báo sau mỗi lần Ghi', 'batTatBaoMoiLanGhi')
       .addItem('Bật/tắt trả lời khi nhắn bot', 'batTatTraLoi')
@@ -1323,10 +1326,115 @@ function zaloCall_(token, method, payload) {
   }
   let body = {};
   try { body = JSON.parse(res.getContentText()); } catch (ignored) { /* không phải JSON */ }
-  if (body.ok) return body.result;
+  if (body.ok) {
+    if (/^send(Message|Photo|File|Sticker|Voice)$/.test(method)) countBotSend_(method);
+    return body.result;
+  }
   const err = new Error((body.description || 'HTTP ' + res.getResponseCode()) + ' (mã ' + (body.error_code || res.getResponseCode()) + ')');
   err.code = body.error_code || res.getResponseCode();
   throw err;
+}
+
+// ----- Đếm tin bot gửi -----
+
+/** Việc đang làm, để đếm tin theo mục (mỗi lần chạy script là một tiến trình riêng nên biến này không lẫn). */
+let botPurpose_ = 'Khác';
+
+const BOT_SEND_TYPES = { sendMessage: 'chữ', sendPhoto: 'ảnh', sendFile: 'file', sendSticker: 'sticker', sendVoice: 'ghi âm' };
+
+function monthKey_(d) {
+  return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM');
+}
+
+/**
+ * Cộng 1 tin vào bảng đếm { month, since, total, purpose: {mục: n}, type: {loại: n}, hist: {tháng: tổng} }.
+ * Sang tháng mới thì tháng cũ chuyển vào hist (giữ 6 tháng). today: 'dd/MM/yyyy' lần đầu đếm. Hàm thuần.
+ */
+function usageAdd_(u, month, purpose, type, today) {
+  u = u && typeof u === 'object' ? JSON.parse(JSON.stringify(u)) : null;
+  if (!u || u.month !== month) {
+    const hist = Object.assign({}, u && u.hist);
+    if (u && u.month) hist[u.month] = u.total || 0;
+    Object.keys(hist).sort().reverse().slice(6).forEach(k => delete hist[k]);
+    u = { month, since: u ? '' : today, total: 0, purpose: {}, type: {}, hist };
+  }
+  u.total++;
+  u.purpose[purpose] = (u.purpose[purpose] || 0) + 1;
+  u.type[type] = (u.type[type] || 0) + 1;
+  return u;
+}
+
+/** Tin trả lời lệnh "hạn mức". Hàm thuần. */
+function usageText_(u, month) {
+  const label = m => m.slice(5, 7) + '/' + m.slice(0, 4);
+  const lines = [];
+  const cur = u && u.month === month ? u : null;
+  lines.push('📊 Tin bot đã gửi tháng ' + label(month) + ': ' + (cur ? cur.total : 0));
+  if (cur && cur.since) lines.push('(bắt đầu đếm từ ' + cur.since + ')');
+  if (cur) {
+    Object.keys(cur.purpose).sort((a, b) => cur.purpose[b] - cur.purpose[a] || a.localeCompare(b))
+      .forEach(k => lines.push('• ' + k + ': ' + cur.purpose[k]));
+    lines.push('Loại: ' + Object.keys(cur.type).sort((a, b) => cur.type[b] - cur.type[a]).map(k => cur.type[k] + ' ' + k).join(', '));
+  }
+  const hist = Object.assign({}, u && u.hist);
+  if (u && u.month !== month && u.month) hist[u.month] = u.total || 0;
+  const months = Object.keys(hist).sort().reverse();
+  if (months.length) lines.push('Các tháng trước: ' + months.map(m => label(m) + ': ' + hist[m]).join(', '));
+  lines.push('Hạn mức mỗi tháng xem ở Zalo Bot Creator. Hết hạn mức thì Zalo báo lỗi mã 429.');
+  return lines.join('\n');
+}
+
+function botUsage_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(PROP.BOT_USAGE) || 'null'); } catch (e) { return null; }
+}
+
+/** Ghi thêm 1 tin đã gửi. Không bao giờ làm hỏng việc gửi tin. */
+function countBotSend_(method) {
+  try {
+    const now = new Date();
+    const u = usageAdd_(botUsage_(), monthKey_(now), botPurpose_, BOT_SEND_TYPES[method] || method,
+      Utilities.formatDate(now, Session.getScriptTimeZone(), 'dd/MM/yyyy'));
+    PropertiesService.getScriptProperties().setProperty(PROP.BOT_USAGE, JSON.stringify(u));
+  } catch (err) {
+    console.error('Không đếm được tin: ' + err);
+  }
+}
+
+// ----- Người nhận -----
+
+/** Bỏ người nhận theo số thứ tự anh gõ ("2", "1,3"). Trả về { kept, removed, bad }. Hàm thuần. */
+function removeChats_(chats, input) {
+  const picks = String(input || '').split(/[\s,;.]+/).filter(Boolean);
+  const bad = picks.filter(x => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > chats.length);
+  const idx = new Set(picks.filter(x => bad.indexOf(x) < 0).map(x => Number(x) - 1));
+  return { kept: chats.filter((_, i) => !idx.has(i)), removed: chats.filter((_, i) => idx.has(i)), bad };
+}
+
+/** Tên người nhận để hiện: tên Zalo + 4 ký tự cuối mã (phân biệt người trùng tên). */
+function chatLabel_(c) {
+  return (c.name || '(không tên)') + ' (…' + String(c.id).slice(-4) + ')';
+}
+
+function boNguoiNhan() {
+  const ui = SpreadsheetApp.getUi();
+  const props = PropertiesService.getScriptProperties();
+  const chats = botChats_();
+  if (!chats.length) { ui.alert('Bot chưa có người nhận nào.'); return; }
+  const asked = ui.prompt('Bỏ người nhận',
+    'Người nhận hiện có:\n' + chats.map((c, i) => (i + 1) + '. ' + chatLabel_(c)).join('\n') +
+    '\n\nGõ số thứ tự người cần bỏ (nhiều người thì cách nhau dấu phẩy, ví dụ: 2 hoặc 1,3):', ui.ButtonSet.OK_CANCEL);
+  if (asked.getSelectedButton() !== ui.Button.OK) return;
+  const r = removeChats_(chats, asked.getResponseText());
+  if (r.bad.length || !r.removed.length) {
+    ui.alert('Không hiểu "' + asked.getResponseText() + '". Chỉ gõ số thứ tự từ 1 đến ' + chats.length + '.');
+    return;
+  }
+  const warn = r.kept.length ? '' : '\n\nBỏ hết thì bot không gửi cho ai nữa (vẫn giữ token và nhóm CTV). Thêm lại ở mục "Cài bot / thêm người nhận".';
+  if (ui.alert('Bỏ ' + r.removed.map(chatLabel_).join(', ') + '?' + warn, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  props.setProperty(PROP.BOT_CHATS, JSON.stringify(r.kept));
+  ui.alert('Đã bỏ: ' + r.removed.map(chatLabel_).join(', ') +
+    '\nNgười nhận còn lại: ' + (r.kept.length ? r.kept.map(chatLabel_).join(', ') : 'không còn ai') +
+    '\n\nNgười đã bỏ nhắn bot thì bot không trả lời nữa.');
 }
 
 function botChats_() {
@@ -1586,6 +1694,7 @@ function lastWriteAt_(logSheet) {
 
 /** Chạy tự động lúc khoảng 23h30: nhắc nếu đã lâu chưa ghi đơn. */
 function nhacGhiDon() {
+  botPurpose_ = 'Nhắc ghi đơn 23h30';
   const tz = Session.getScriptTimeZone();
   const now = new Date();
   const last = lastWriteAt_(ensureAuxSheets_(getSpreadsheet_()).log);
@@ -1596,6 +1705,7 @@ function nhacGhiDon() {
 
 /** Chạy tự động mỗi tối (trigger tạo khi cài bot). */
 function guiTongKetNgay() {
+  botPurpose_ = 'Tổng kết 2h sáng';
   try { ensureBotTriggers_(); } catch (err) { console.error(err); } // tự sửa lịch cho bản cài trước đây
   // Chạy lúc rạng sáng thì tổng kết ngày hôm trước (đã trọn ngày).
   const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
@@ -1612,6 +1722,7 @@ function requireBotScopes_() {
 }
 
 function guiTongKetTuMenu() {
+  botPurpose_ = 'Gửi tổng kết từ menu';
   requireBotScopes_();
   const ui = SpreadsheetApp.getUi();
   ensureBotTriggers_();
@@ -1723,6 +1834,7 @@ function caiBotZalo() {
 
   let sendErr = '';
   try {
+    botPurpose_ = 'Cài bot';
     zaloCall_(token, 'sendMessage', { chat_id: chat.id, text:
       '✓ Đã kết nối với Sheet đơn hàng. Bot sẽ báo:\n• Tổng kết đơn ngày hôm trước khoảng ' + BOT.SUMMARY_HOUR + 'h sáng\n' +
       '• Nhắc ghi đơn khoảng 23h30 nếu đã lâu chưa ghi\n' +
@@ -1764,7 +1876,7 @@ function tatBotZalo() {
 
 /**
  * Tin người dùng nhắn → { cmd: 'today' | 'yesterday' | 'week' | 'lastweek' | 'search' | 'ctv' | 'check' | 'group' | 'confirm' | 'cancel'
- * | 'pickgroup' | 'help', arg, period }.
+ * | 'pickgroup' | 'usage' | 'help', arg, period }.
  * Không phân biệt dấu, hoa/thường, dấu "/" đầu. Gửi riêng một số điện thoại cũng là tìm.
  */
 function parseBotCommand_(text) {
@@ -1807,6 +1919,7 @@ function parseBotCommand_(text) {
   if (/^(ok|oke|okay|dong y|yes)$/.test(t)) return { cmd: 'confirm' };
   if (/^(huy|thoi|no)$/.test(t)) return { cmd: 'cancel' };
   if (/^chon nhom$/.test(t)) return { cmd: 'pickgroup' };
+  if (/^(han ?muc|quota|dem tin|so tin|thong ke tin)$/.test(t)) return { cmd: 'usage' };
   if (/^(tim|tra)( |$)/.test(foldVi_(raw))) return { cmd: 'search', arg: raw.replace(/^\S+\s*/, '').trim() };
   if (/^\+?\d[\d .\-]{6,}$/.test(raw)) return { cmd: 'search', arg: raw };
   return { cmd: 'help' };
@@ -1817,6 +1930,7 @@ const BOT_HELP = 'Bot đơn hàng hiểu các tin sau:\n' +
   '• tuần này / tuần trước: đối soát CTV từ thứ 2 đến Chủ nhật\n' +
   '• check đơn ctv: <tên>: gửi file PDF tab Check Đơn CTV của CTV đó (mọi đơn đang có trong DATA)\n' +
   '• ctv <tên>: số đơn, tiền và chiết khấu của 1 CTV tuần này, chia theo ngày (thêm "tuần trước" / "hôm nay" / "hôm qua" ở cuối để đổi khoảng)\n' +
+  '• hạn mức: số tin bot đã gửi trong tháng\n' +
   '• tìm <SĐT hoặc chữ trong đơn>: tìm đơn, ví dụ "tìm 0912345678" hoặc "tìm phenika"\n' +
   '• gửi nhóm hôm qua / hôm nay / tuần / tuần trước: gửi bảng chiết khấu vào nhóm CTV (xem trước, nhắn "ok" mới gửi)\n' +
   '• bỏ nhóm <tên, tên>: không đưa các CTV này vào tin gửi nhóm; thêm nhóm <tên>: đưa lại; bỏ nhóm: xem danh sách';
@@ -1844,6 +1958,12 @@ function botReply_(text, chatId) {
   if (c.cmd === 'search') return buildSearch_(c.arg);
   if (c.cmd === 'ctv') return buildCtvDetail_(c.arg, c.period);
   if (c.cmd === 'check') return sendCheckPdf_(c.arg, chatId);
+  if (c.cmd === 'usage') {
+    // Tính trước cả tin trả lời này (nó chỉ được đếm sau khi gửi), để số anh thấy khớp với thực tế.
+    const now = new Date();
+    const u = usageAdd_(botUsage_(), monthKey_(now), botPurpose_, 'chữ', Utilities.formatDate(now, Session.getScriptTimeZone(), 'dd/MM/yyyy'));
+    return usageText_(u, monthKey_(now)).replace('\n', ' (tính cả tin này)\n');
+  }
   return BOT_HELP;
 }
 
@@ -1961,6 +2081,8 @@ function sendGroupDraft_() {
   }
   if (!group) return 'Bot chưa biết nhóm CTV.';
   const token = props.getProperty(PROP.BOT_TOKEN);
+  const before = botPurpose_;
+  botPurpose_ = 'Gửi vào nhóm CTV';
   try {
     if (draft.kind === 'image') {
       // Vẽ lại từ số liệu đã duyệt (không lưu được ảnh giữa hai tin nhắn).
@@ -1970,6 +2092,8 @@ function sendGroupDraft_() {
     }
   } catch (err) {
     return '❌ Gửi vào nhóm CTV lỗi: ' + maskToken_(err.message) + (draft.kind === 'image' ? '\nNhắn "ok" lần nữa để thử lại.' : '');
+  } finally {
+    botPurpose_ = before;
   }
   props.deleteProperty(PROP.BOT_GROUP_DRAFT);
   return '✓ Đã gửi vào nhóm CTV.';
@@ -2063,6 +2187,7 @@ function handleBotEvent_(ev, params) {
   if (!botChats_().some(c => c.id === chatId)) return { status: 'Bỏ qua: ' + who + ' (' + chatId + ') chưa được thêm làm người nhận' };
 
   try { ensureBotTriggers_(); } catch (err) { console.error('Không tạo được lịch chạy: ' + err); }
+  botPurpose_ = 'Trả lời tin nhắn';
   let reply;
   try {
     reply = botReply_(m.text, chatId);

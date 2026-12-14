@@ -315,5 +315,32 @@ eq(ctvMissingText_('hoa', 'Hoa❤️', 'tuần 07/12 – 13/12/2026', { kind: 'w
 eq(ctvMissingText_('xyz', '', 'tuần 14/12 – 20/12/2026', W0), 'Không thấy CTV nào tên "xyz" trong tab đơn hàng.', 'không có CTV này');
 eq(ctvDetailText_('Ngô Hà', 'ngày 15/12/2026', [], true, false), '👤 Ngô Hà – ngày 15/12/2026\nChưa có đơn nào.', 'CTV chưa có đơn');
 
+// --- đếm tin bot gửi ---
+eq(cmdOf('Hạn mức'), 'usage', 'lệnh hạn mức');
+eq(cmdOf('han muc'), 'usage', 'hạn mức không dấu');
+eq(cmdOf('đếm tin'), 'usage', 'lệnh đếm tin');
+let U = usageAdd_(null, '2026-12', 'Trả lời tin nhắn', 'chữ', '14/12/2026');
+U = usageAdd_(U, '2026-12', 'Trả lời tin nhắn', 'ảnh', '14/12/2026');
+U = usageAdd_(U, '2026-12', 'Tổng kết 2h sáng', 'ảnh', '15/12/2026');
+eq([U.total, U.since, U.purpose, U.type], [3, '14/12/2026', { 'Trả lời tin nhắn': 2, 'Tổng kết 2h sáng': 1 }, { 'chữ': 1, 'ảnh': 2 }], 'đếm theo mục và loại');
+eq(usageText_(U, '2026-12').split('\n').slice(0, 5), ['📊 Tin bot đã gửi tháng 12/2026: 3', '(bắt đầu đếm từ 14/12/2026)',
+  '• Trả lời tin nhắn: 2', '• Tổng kết 2h sáng: 1', 'Loại: 2 ảnh, 1 chữ'], 'tin hạn mức');
+const U2 = usageAdd_(U, '2027-01', 'Khác', 'chữ', '01/01/2027');
+eq([U2.month, U2.total, U2.since, U2.hist], ['2027-01', 1, '', { '2026-12': 3 }], 'sang tháng mới: đếm lại, tháng cũ vào lịch sử');
+eq(usageText_(U, '2027-01').split('\n').slice(0, 2), ['📊 Tin bot đã gửi tháng 01/2027: 0', 'Các tháng trước: 12/2026: 3'], 'chưa gửi tin nào trong tháng mới');
+let UH = null;
+['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08'].forEach(m => { UH = usageAdd_(UH, m, 'Khác', 'chữ', 'x'); });
+eq(Object.keys(UH.hist).sort(), ['2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07'], 'chỉ giữ 6 tháng gần nhất');
+eq(usageAdd_(U, '2026-12', 'Khác', 'chữ', 'x') !== U && U.total === 3, true, 'không sửa bảng đếm cũ');
+
+// --- bỏ người nhận ---
+const CH = [{ id: 'a1111', name: 'Anh' }, { id: 'b2222', name: 'Chị' }, { id: 'c3333', name: 'Anh' }];
+eq(removeChats_(CH, '2'), { kept: [CH[0], CH[2]], removed: [CH[1]], bad: [] }, 'bỏ 1 người');
+eq(removeChats_(CH, '1, 3').removed, [CH[0], CH[2]], 'bỏ nhiều người');
+eq(removeChats_(CH, '4').bad, ['4'], 'số ngoài danh sách');
+eq(removeChats_(CH, 'abc').bad, ['abc'], 'không phải số');
+eq(removeChats_(CH, '').removed, [], 'không gõ gì');
+eq(chatLabel_(CH[2]), 'Anh (…3333)', 'tên người nhận kèm mã để phân biệt người trùng tên');
+
 print('\n' + passed + ' đạt, ' + failed + ' lỗi');
 if (failed) throw new Error('Có test lỗi');
