@@ -1721,7 +1721,7 @@ function parseBotCommand_(text) {
     const names = raw.replace(/^\S+\s+\S+\s*/, '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
     return { cmd: ex[1] === 'bo' ? 'exclude' : 'include', names };
   }
-  // "check đơn ctv: Trà", "check don Trà", "check Trà": gửi PDF tab Check Đơn CTV của CTV đó.
+  // "check đơn ctv: Lan", "check don Lan", "check Lan": gửi PDF tab Check Đơn CTV của CTV đó.
   const chk = /^\s*\/?check(?:\s*[đd][ơo]n(?![\p{L}\d]))?(?:\s*ctv(?![\p{L}\d]))?\s*[:：\-]?\s*/iu.exec(raw);
   if (chk && /^check( |$)/.test(t)) return { cmd: 'check', arg: raw.slice(chk[0].length).trim() };
   if (/^ctv( |$)/.test(t)) {
