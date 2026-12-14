@@ -1053,14 +1053,18 @@ function groupTableRows_(orders, hasMoney, exclude) {
 }
 
 const TABLE_STYLE = {
-  width: 560, margin: 20, top: 84, rowHeight: 28, fontSize: 13, font: 'Arial',
+  width: 540, margin: 20, top: 84, bottom: 20, rowHeight: 30, fontSize: 13, font: 'Arial',
+  colWidths: [40, 0, 72, 104], // #, CTV (phần còn lại), Số đơn, Chiết khấu. Slides bắt mỗi cột ≥ 32pt.
   header: '#1F4E79', headerText: '#FFFFFF', top3: '#FFF4D6', zebra: ['#FFFFFF', '#F2F5F9'], border: '#D0D7E2',
   money: '#157F3D', title: '#1F2937', sub: '#6B7280',
 };
 
-/** Chiều cao trang (pt) vừa đủ cho bảng có n dòng CTV. */
+/**
+ * Chiều cao trang (pt) vừa đủ cho bảng có n dòng CTV. rowHeight 30 = chữ 13pt + lề trên dưới cố định của ô Slides (~14pt),
+ * nên dòng không tự cao thêm.
+ */
 function tableHeight_(n) {
-  return TABLE_STYLE.top + (n + 1) * TABLE_STYLE.rowHeight + 24;
+  return TABLE_STYLE.top + (n + 1) * TABLE_STYLE.rowHeight + TABLE_STYLE.bottom;
 }
 
 function rgb_(hex) {
@@ -1068,14 +1072,16 @@ function rgb_(hex) {
   return { red: (v >> 16 & 255) / 255, green: (v >> 8 & 255) / 255, blue: (v & 255) / 255 };
 }
 
-/** Lệnh Slides API (batchUpdate) vẽ tiêu đề + bảng lên trang pageId. Hàm thuần, không gọi Google. */
+/** Lệnh Slides API (batchUpdate) vẽ tiêu đề + 1 bảng lên trang pageId (rộng TABLE_STYLE.width). Hàm thuần, không gọi Google. */
 function tableRequests_(pageId, title, sub, rows, hasMoney) {
   const S = TABLE_STYLE;
   const pt = v => ({ magnitude: v, unit: 'PT' });
   const color = hex => ({ opaqueColor: { rgbColor: rgb_(hex) } });
   const inner = S.width - 2 * S.margin;
   const head = hasMoney ? ['#', 'CTV', 'Số đơn', 'Chiết khấu'] : ['#', 'CTV', 'Số đơn'];
-  const widths = hasMoney ? [44, 260, 86, 130] : [44, 360, 116];
+  const fixed = hasMoney ? [S.colWidths[0], S.colWidths[2], S.colWidths[3]] : [S.colWidths[0], S.colWidths[2]];
+  const nameW = inner - fixed.reduce((a, b) => a + b, 0);
+  const widths = hasMoney ? [fixed[0], nameW, fixed[1], fixed[2]] : [fixed[0], nameW, fixed[1]];
   const right = hasMoney ? [2, 3] : [2];
   const reqs = [];
   const textBox = (id, text, y, h, size, bold, hex) => {
@@ -1085,7 +1091,7 @@ function tableRequests_(pageId, title, sub, rows, hasMoney) {
     reqs.push({ updateTextStyle: { objectId: id, textRange: { type: 'ALL' }, fields: 'bold,fontSize,fontFamily,foregroundColor',
       style: { bold, fontSize: pt(size), fontFamily: S.font, foregroundColor: color(hex) } } });
   };
-  textBox('tieuDe', title, 12, 36, 20, true, S.title);
+  textBox('tieuDe', title, 12, 36, 19, true, S.title);
   textBox('phuDe', sub, 46, 26, 13, false, S.sub);
 
   const data = [head].concat(rows.map(r => hasMoney ? [r.rank, r.name, String(r.n), formatVnd_(r.ck)] : [r.rank, r.name, String(r.n)]));
@@ -1119,6 +1125,71 @@ function tableRequests_(pageId, title, sub, rows, hasMoney) {
   });
   return reqs;
 }
+
+/**
+ * Các file XML của một PowerPoint trống, 1 trang khổ widthPt × heightPt (pt): { đường dẫn: nội dung }.
+ * Slides API không cho đặt khổ trang, nhưng nhập file PowerPoint vào Drive thì Slides giữ khổ của file. Hàm thuần.
+ */
+function pptxParts_(widthPt, heightPt) {
+  const emu = v => Math.round(v * 12700);
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+    'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+  const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+  const CT = 'application/vnd.openxmlformats-officedocument.';
+  const rels = list => head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    list.map(([id, type, target]) => '<Relationship Id="' + id + '" Type="' + (type.indexOf('http') === 0 ? type : REL + type) +
+      '" Target="' + target + '"/>').join('') + '</Relationships>';
+  const tree = '<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
+    '<p:grpSpPr/></p:spTree></p:cSld>';
+  const three = x => x + x + x;
+  const solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
+  const clr = (name, hex) => '<a:' + name + '><a:srgbClr val="' + hex + '"/></a:' + name + '>';
+  const font = '<a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/>';
+  return {
+    '[Content_Types].xml': head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/ppt/presentation.xml" ContentType="' + CT + 'presentationml.presentation.main+xml"/>' +
+      '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="' + CT + 'presentationml.slideMaster+xml"/>' +
+      '<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="' + CT + 'presentationml.slideLayout+xml"/>' +
+      '<Override PartName="/ppt/slides/slide1.xml" ContentType="' + CT + 'presentationml.slide+xml"/>' +
+      '<Override PartName="/ppt/theme/theme1.xml" ContentType="' + CT + 'theme+xml"/>' +
+      '</Types>',
+    '_rels/.rels': rels([['rId1', 'officeDocument', 'ppt/presentation.xml']]),
+    'ppt/presentation.xml': head + '<p:presentation ' + NS + '>' +
+      '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>' +
+      '<p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst>' +
+      '<p:sldSz cx="' + emu(widthPt) + '" cy="' + emu(heightPt) + '"/><p:notesSz cx="6858000" cy="9144000"/>' +
+      '</p:presentation>',
+    'ppt/_rels/presentation.xml.rels': rels([['rId1', 'slideMaster', 'slideMasters/slideMaster1.xml'],
+      ['rId2', 'slide', 'slides/slide1.xml'], ['rId3', 'theme', 'theme/theme1.xml']]),
+    'ppt/slideMasters/slideMaster1.xml': head + '<p:sldMaster ' + NS + '>' + tree +
+      '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" ' +
+      'accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>' +
+      '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>',
+    'ppt/slideMasters/_rels/slideMaster1.xml.rels': rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'],
+      ['rId2', 'theme', '../theme/theme1.xml']]),
+    'ppt/slideLayouts/slideLayout1.xml': head + '<p:sldLayout ' + NS + ' type="blank" preserve="1">' +
+      tree.replace('<p:cSld>', '<p:cSld name="Blank">') + '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>',
+    'ppt/slideLayouts/_rels/slideLayout1.xml.rels': rels([['rId1', 'slideMaster', '../slideMasters/slideMaster1.xml']]),
+    'ppt/slides/slide1.xml': head + '<p:sld ' + NS + '>' + tree + '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>',
+    'ppt/slides/_rels/slide1.xml.rels': rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']]),
+    'ppt/theme/theme1.xml': head + '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Bang">' +
+      '<a:themeElements><a:clrScheme name="Bang">' + clr('dk1', '000000') + clr('lt1', 'FFFFFF') + clr('dk2', '1F2937') +
+      clr('lt2', 'F2F5F9') + clr('accent1', '1F4E79') + clr('accent2', '157F3D') + clr('accent3', 'FFF4D6') +
+      clr('accent4', 'D0D7E2') + clr('accent5', '6B7280') + clr('accent6', '9CA3AF') + clr('hlink', '1F4E79') +
+      clr('folHlink', '6B7280') + '</a:clrScheme>' +
+      '<a:fontScheme name="Bang"><a:majorFont>' + font + '</a:majorFont><a:minorFont>' + font + '</a:minorFont></a:fontScheme>' +
+      '<a:fmtScheme name="Bang"><a:fillStyleLst>' + three(solid) + '</a:fillStyleLst>' +
+      '<a:lnStyleLst>' + three('<a:ln w="6350">' + solid + '</a:ln>') + '</a:lnStyleLst>' +
+      '<a:effectStyleLst>' + three('<a:effectStyle><a:effectLst/></a:effectStyle>') + '</a:effectStyleLst>' +
+      '<a:bgFillStyleLst>' + three(solid) + '</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>',
+  };
+}
+
+const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
 /** Khóa so tên CTV: bỏ dấu, hoa/thường, emoji, dấu cách, gạch ("Hoa❤️" = "hoa", "Bảo-Khánh Linh" = "baokhanhlinh"). */
 function ctvKey_(name) {
@@ -1660,21 +1731,31 @@ function renderTableImage_(table) {
   if (typeof Slides === 'undefined') {
     throw new Error('Chưa bật dịch vụ "Google Slides API" trong Apps Script (Dịch vụ → + → Google Slides API)');
   }
-  const slidesCall = (fn) => {
-    try { return fn(); } catch (err) { throw new Error('Google Slides: ' + (err && err.message || err)); }
+  if (typeof Drive === 'undefined') {
+    throw new Error('Chưa bật dịch vụ "Drive API" trong Apps Script (Dịch vụ → + → Drive API)');
+  }
+  const call = (what, fn) => {
+    try { return fn(); } catch (err) { throw new Error(what + ': ' + (err && err.message || err)); }
   };
-  const pres = slidesCall(() => Slides.Presentations.create({ title: 'Bot Zalo – bảng tạm (tự xóa)', pageSize: {
-    width: { magnitude: TABLE_STYLE.width, unit: 'PT' }, height: { magnitude: tableHeight_(table.rows.length), unit: 'PT' } } }));
+  // Slides API không cho đặt khổ trang: tạo PowerPoint trống đúng khổ (cao vừa số CTV), nhập vào Drive thành Google Slides.
+  const parts = pptxParts_(TABLE_STYLE.width, tableHeight_(table.rows.length));
+  const pptx = Utilities.zip(Object.keys(parts).map(p => Utilities.newBlob(parts[p], 'application/xml', p)), 'bang.pptx')
+    .setContentType(PPTX_MIME);
+  const name = 'Bot Zalo – bảng tạm (tự xóa)';
+  const file = call('Drive', () => Drive.Files.create
+    ? Drive.Files.create({ name, mimeType: MimeType.GOOGLE_SLIDES }, pptx)
+    : Drive.Files.insert({ title: name, mimeType: MimeType.GOOGLE_SLIDES }, pptx, { convert: true }));
   try {
+    const pres = call('Google Slides', () => Slides.Presentations.get(file.id));
     const slide = pres.slides[0];
     const clear = (slide.pageElements || []).map(e => ({ deleteObject: { objectId: e.objectId } }));
-    slidesCall(() => Slides.Presentations.batchUpdate(
-      { requests: clear.concat(tableRequests_(slide.objectId, table.title, table.sub, table.rows, table.hasMoney)) }, pres.presentationId));
-    const thumb = slidesCall(() => Slides.Presentations.Pages.getThumbnail(pres.presentationId, slide.objectId,
+    call('Google Slides', () => Slides.Presentations.batchUpdate(
+      { requests: clear.concat(tableRequests_(slide.objectId, table.title, table.sub, table.rows, table.hasMoney)) }, file.id));
+    const thumb = call('Google Slides', () => Slides.Presentations.Pages.getThumbnail(file.id, slide.objectId,
       { 'thumbnailProperties.mimeType': 'PNG', 'thumbnailProperties.thumbnailSize': 'LARGE' }));
     return UrlFetchApp.fetch(thumb.contentUrl).getBlob().setName('chiet-khau.png');
   } finally {
-    try { DriveApp.getFileById(pres.presentationId).setTrashed(true); } catch (err) { console.error('Không xóa được file tạm: ' + err); }
+    try { DriveApp.getFileById(file.id).setTrashed(true); } catch (err) { console.error('Không xóa được file tạm: ' + err); }
   }
 }
 

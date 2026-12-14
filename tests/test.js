@@ -218,7 +218,30 @@ eq(groupTableRows_(GO, true, ['Hoa']), { count: 3, rows: [
 const TR = tableRequests_('p1', 'T', 'Tổng: 2 đơn', [{ rank: '🥇', name: 'Lan', n: 2, ck: 9600 }], true);
 eq(TR.filter(r => r.insertText && r.insertText.cellLocation).map(r => r.insertText.text), ['#', 'CTV', 'Số đơn', 'Chiết khấu', '🥇', 'Lan', '2', '9.600đ'], 'bảng ảnh có đủ tiêu đề cột và số liệu');
 eq(TR.find(r => r.createTable).createTable.rows, 2, 'bảng ảnh: 1 dòng tiêu đề + 1 dòng CTV');
-eq(tableHeight_(16), 84 + 17 * 28 + 24, 'chiều cao trang theo số dòng');
+eq(tableHeight_(12), 84 + 13 * 30 + 20, 'chiều cao ảnh vừa 12 CTV');
+for (const money of [true, false]) {
+  const w = tableRequests_('p1', 'T', 'S', [{ rank: '1', name: 'x', n: 1, ck: 1 }], money).filter(r => r.updateTableColumnProperties)
+    .map(r => r.updateTableColumnProperties.tableColumnProperties.columnWidth.magnitude);
+  eq(Math.min.apply(null, w) >= 32 && w.reduce((a, b) => a + b, 0) === TABLE_STYLE.width - 2 * TABLE_STYLE.margin, true,
+    'cột ≥ 32pt (Slides bắt buộc), tổng = độ rộng bảng' + (money ? '' : ' (không cột tiền)'));
+}
+const PX = pptxParts_(540, 494);
+eq(/<p:sldSz cx="6858000" cy="6273800"\/>/.test(PX['ppt/presentation.xml']), true, 'PowerPoint đúng khổ 540 × 494pt');
+eq(Object.keys(PX).filter(k => !k.endsWith('.rels') && k !== '[Content_Types].xml')
+  .every(k => PX['[Content_Types].xml'].includes('PartName="/' + k + '"')), true, 'mọi phần đều khai trong [Content_Types].xml');
+{
+  const bad = [];
+  Object.keys(PX).filter(k => k.endsWith('.rels')).forEach(k => {
+    const dir = k.replace(/_rels\/[^/]+$/, '');
+    (PX[k].match(/Target="[^"]+"/g) || []).forEach(t => {
+      const parts = (dir + t.slice(8, -1)).split('/');
+      const out = [];
+      parts.forEach(x => { if (x === '..') out.pop(); else if (x) out.push(x); });
+      if (!PX[out.join('/')]) bad.push(k + ' → ' + t);
+    });
+  });
+  eq(bad, [], 'mọi liên kết trong .rels trỏ tới phần có thật');
+}
 
 // --- xem riêng 1 CTV ---
 const W0 = { kind: 'week', n: 0 };
