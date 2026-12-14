@@ -215,16 +215,37 @@ eq(maskToken_('Địa chỉ không khả dụng: https://bot-api.zaloplatforms.c
 eq(groupTableRows_(GO, true, ['Hoa']), { count: 3, rows: [
   { rank: '🥇', name: 'Cúc', n: 1, ck: 3000 }, { rank: '🥈', name: 'Lan', n: 1, ck: 2000 }, { rank: '🥉', name: 'Bảo-Khánh Linh', n: 1, ck: 1000 }] },
   'dòng bảng ảnh: bỏ CTV gửi riêng, huy chương');
-const TR = tableRequests_('p1', 'T', 'Tổng: 2 đơn', [{ rank: '🥇', name: 'Lan', n: 2, ck: 9600 }], true);
-eq(TR.filter(r => r.insertText && r.insertText.cellLocation).map(r => r.insertText.text), ['#', 'CTV', 'Số đơn', 'Chiết khấu', '🥇', 'Lan', '2', '9.600đ'], 'bảng ảnh có đủ tiêu đề cột và số liệu');
-eq(TR.find(r => r.createTable).createTable.rows, 2, 'bảng ảnh: 1 dòng tiêu đề + 1 dòng CTV');
-eq(tableHeight_(12), 84 + 13 * 30 + 20, 'chiều cao ảnh vừa 12 CTV');
-for (const money of [true, false]) {
-  const w = tableRequests_('p1', 'T', 'S', [{ rank: '1', name: 'x', n: 1, ck: 1 }], money).filter(r => r.updateTableColumnProperties)
+const GSPEC = tableSpec_({ title: 'T', sub: 'Tổng: 2 đơn', rows: [{ rank: '🥇', name: 'Lan', n: 2, ck: 9600 }], hasMoney: true });
+const TR = tableRequests_('p1', GSPEC);
+const cellTexts = reqs => reqs.filter(r => r.insertText && r.insertText.cellLocation).map(r => r.insertText.text);
+eq(cellTexts(TR), ['#', 'CTV', 'Số đơn', 'Chiết khấu', '🥇', 'Lan', '2', '9.600đ'], 'bảng nhóm có đủ tiêu đề cột và số liệu');
+eq(TR.find(r => r.createTable).createTable.rows, 2, 'bảng nhóm: 1 dòng tiêu đề + 1 dòng CTV');
+eq(tableSpec_(GSPEC), GSPEC, 'mô tả bảng đã có thì giữ nguyên');
+eq(tableHeight_(12), 84 + 13 * 30 + 20, 'chiều cao ảnh vừa 12 dòng');
+
+const SUMO = [
+  { ctv: 'Lan', total: 100000, ck: 8000 }, { ctv: 'Cúc', total: 300000, ck: 24000 },
+  { ctv: 'Lan', total: 150000, ck: 12000 }, { ctv: '', total: 10000, ck: 0 },
+];
+const SSPEC = summaryTableSpec_('Tổng kết đơn ngày 13/12/2026', SUMO, 2, true);
+eq(SSPEC.head, ['#', 'CTV', 'Số đơn', 'Tiền hàng', 'Chiết khấu'], 'bảng tổng kết có cột tiền hàng');
+eq(SSPEC.rows, [['🥇', 'Cúc', '1', '300.000đ', '24.000đ'], ['🥈', 'Lan', '2', '250.000đ', '20.000đ'], ['🥉', '(chưa có Tên CTV)', '1', '10.000đ', '0đ']],
+  'bảng tổng kết xếp theo tiền hàng, giống tin chữ');
+eq(SSPEC.footer, ['', 'Tổng', '4', '560.000đ', '44.000đ'], 'dòng Tổng cuối bảng');
+eq(SSPEC.sub, '⚠️ Còn 2 tin chờ duyệt ở tab ' + CONFIG.REVIEW_SHEET + '.', 'phụ đề báo tin chờ duyệt');
+const TRS = tableRequests_('p1', SSPEC);
+eq(TRS.find(r => r.createTable).createTable.rows, 5, 'bảng tổng kết: tiêu đề + 3 CTV + dòng Tổng');
+eq(cellTexts(TRS).slice(-4), ['Tổng', '4', '560.000đ', '44.000đ'], 'ô trống của dòng Tổng không chèn chữ');
+eq(TRS.filter(r => r.updateTableCellProperties && r.updateTableCellProperties.tableRange.location.rowIndex === 4)
+  .map(r => r.updateTableCellProperties.tableCellProperties.tableCellBackgroundFill.solidFill.color.rgbColor), [rgb_(TABLE_STYLE.footer)], 'dòng Tổng có màu nền riêng');
+eq(summaryTableSpec_('T', SUMO, 0, false).head, ['#', 'CTV', 'Số đơn'], 'không có cột tiền thì chỉ đếm đơn');
+for (const spec of [GSPEC, tableSpec_({ title: 'T', sub: 'S', rows: [], hasMoney: false }), SSPEC, summaryTableSpec_('T', SUMO, 0, false)]) {
+  const w = tableRequests_('p1', spec).filter(r => r.updateTableColumnProperties)
     .map(r => r.updateTableColumnProperties.tableColumnProperties.columnWidth.magnitude);
-  eq(Math.min.apply(null, w) >= 32 && w.reduce((a, b) => a + b, 0) === TABLE_STYLE.width - 2 * TABLE_STYLE.margin, true,
-    'cột ≥ 32pt (Slides bắt buộc), tổng = độ rộng bảng' + (money ? '' : ' (không cột tiền)'));
+  eq(Math.min.apply(null, w) >= 32 && w.reduce((a, b) => a + b, 0) === spec.width - 2 * TABLE_STYLE.margin, true,
+    'cột ≥ 32pt (Slides bắt buộc), tổng = độ rộng bảng: ' + spec.head.join('|') + ' rộng ' + spec.width);
 }
+eq(summaryText_('X', SUMO, 0, true).split('\n').slice(0, 3), ['📋 X', 'Tổng: 4 đơn – 560.000đ – CK CTV 44.000đ', '• Cúc: 1 đơn – 300.000đ – CK 24.000đ'], 'tin chữ tổng kết không đổi');
 const PX = pptxParts_(540, 494);
 eq(/<p:sldSz cx="6858000" cy="6273800"\/>/.test(PX['ppt/presentation.xml']), true, 'PowerPoint đúng khổ 540 × 494pt');
 eq(Object.keys(PX).filter(k => !k.endsWith('.rels') && k !== '[Content_Types].xml')

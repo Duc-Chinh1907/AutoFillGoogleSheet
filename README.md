@@ -173,7 +173,7 @@ Sau mỗi lần ghi (từ Zalo hoặc duyệt tay), script **tự sắp xếp ta
 
 Bot nhắn riêng cho anh trên Zalo:
 
-- **Tổng kết đơn ngày hôm trước, khoảng 2h sáng** (Google chạy trong khoảng 2:00–3:00): số đơn, Tổng tiền hàng và Chiết khấu (CTV) theo từng CTV của trọn ngày hôm trước, và số tin còn chờ duyệt ở tab Cần kiểm tra.
+- **Tổng kết đơn ngày hôm trước, khoảng 2h sáng** (Google chạy trong khoảng 2:00–3:00): số đơn, Tổng tiền hàng và Chiết khấu (CTV) theo từng CTV của trọn ngày hôm trước, và số tin còn chờ duyệt ở tab Cần kiểm tra. Gửi dạng **ảnh bảng** (cột #, CTV, Số đơn, Tiền hàng, Chiết khấu, dòng Tổng ở cuối); không vẽ được ảnh thì gửi dạng chữ.
 - **Nhắc ghi đơn khoảng 23h30**: chỉ khi đã hơn 1 tiếng chưa có lần Ghi nào (hoặc cả ngày chưa ghi).
 - **Tin cần kiểm tra**: ngay sau lần Ghi có tin bị đưa sang tab Cần kiểm tra (kèm tên người gửi và lý do).
 - **Lỗi khi ghi**: ví dụ bảng hết dòng công thức.
@@ -192,7 +192,7 @@ Thử ngay: **Đơn Zalo → Bot Zalo → Gửi tổng kết hôm nay ngay**. Mu
 
 | Nhắn | Bot trả lời |
 |---|---|
-| `hôm nay` / `hôm qua` (hoặc `hn` / `hq`) | Tổng kết ngày: số đơn, tiền hàng, chiết khấu CTV theo từng CTV |
+| `hôm nay` / `hôm qua` (hoặc `hn` / `hq`) | Tổng kết ngày dạng **ảnh bảng**: số đơn, tiền hàng, chiết khấu CTV theo từng CTV, dòng Tổng ở cuối (`tuần này` / `tuần trước` cũng gửi dạng ảnh) |
 | `tuần này` / `tuần trước` | Đối soát CTV từ thứ 2 đến Chủ nhật, để thanh toán |
 | `ctv Lan`, `ctv Lan tuần trước`, `ctv Lan hôm qua` | Riêng 1 CTV (mặc định tuần này): tổng số đơn, tiền hàng, chiết khấu, chia theo từng ngày. Gõ một phần tên, không dấu cũng được; khớp nhiều CTV thì bot liệt kê tên để gõ rõ hơn |
 | `check đơn ctv: Lan` (hoặc `check Lan`) | File **PDF** của tab Check Đơn CTV cho CTV đó (mọi đơn của CTV đang có trong tab đơn hàng), gửi riêng cho anh kèm tổng số đơn, tiền hàng, chiết khấu. Bot tạm đổi ô chọn CTV (B1) rồi đổi lại như cũ. Không gửi vào nhóm vì file có SĐT, địa chỉ khách |

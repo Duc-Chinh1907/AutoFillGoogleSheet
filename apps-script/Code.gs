@@ -928,24 +928,33 @@ function summaryText_(title, orders, pending, hasMoney) {
   if (!orders.length) {
     lines.push('Chưa có đơn nào được ghi.');
   } else {
-    const by = new Map();
-    let total = 0;
-    let ck = 0;
-    orders.forEach(o => {
-      const name = String(o.ctv || '').trim() || '(chưa có Tên CTV)';
-      const g = by.get(name) || { n: 0, total: 0, ck: 0 };
-      g.n++; g.total += o.total || 0; g.ck += o.ck || 0;
-      by.set(name, g);
-      total += o.total || 0; ck += o.ck || 0;
-    });
-    lines.push('Tổng: ' + orders.length + ' đơn' + (hasMoney ? ' – ' + formatVnd_(total) + ' – CK CTV ' + formatVnd_(ck) : ''));
-    Array.from(by).sort((a, b) => (hasMoney ? b[1].total - a[1].total : 0) || b[1].n - a[1].n || a[0].localeCompare(b[0]))
-      .forEach(([name, g]) => lines.push('• ' + name + ': ' + g.n + ' đơn' + money(g.total, g.ck)));
+    const sum = orderSums_(orders);
+    lines.push('Tổng: ' + orders.length + ' đơn' + (hasMoney ? ' – ' + formatVnd_(sum.total) + ' – CK CTV ' + formatVnd_(sum.ck) : ''));
+    ctvTotals_(orders, hasMoney).forEach(([name, g]) => lines.push('• ' + name + ': ' + g.n + ' đơn' + money(g.total, g.ck)));
   }
-  lines.push(pending
-    ? '⚠️ Còn ' + pending + ' tin chờ duyệt ở tab ' + CONFIG.REVIEW_SHEET + '.'
-    : '✓ Không còn tin nào chờ duyệt.');
+  lines.push(pendingText_(pending));
   return lines.join('\n');
+}
+
+function pendingText_(pending) {
+  return pending ? '⚠️ Còn ' + pending + ' tin chờ duyệt ở tab ' + CONFIG.REVIEW_SHEET + '.' : '✓ Không còn tin nào chờ duyệt.';
+}
+
+/** Tổng tiền hàng và chiết khấu của danh sách đơn. */
+function orderSums_(orders) {
+  return orders.reduce((a, o) => ({ total: a.total + (o.total || 0), ck: a.ck + (o.ck || 0) }), { total: 0, ck: 0 });
+}
+
+/** [[tên, { n, total, ck }]] theo từng CTV, xếp theo tiền hàng (hoặc số đơn). Đơn chưa có Tên CTV gom chung một dòng. */
+function ctvTotals_(orders, hasMoney) {
+  const by = new Map();
+  orders.forEach(o => {
+    const name = String(o.ctv || '').trim() || '(chưa có Tên CTV)';
+    const g = by.get(name) || { n: 0, total: 0, ck: 0 };
+    g.n++; g.total += o.total || 0; g.ck += o.ck || 0;
+    by.set(name, g);
+  });
+  return Array.from(by).sort((a, b) => (hasMoney ? b[1].total - a[1].total : 0) || b[1].n - a[1].n || a[0].localeCompare(b[0]));
 }
 
 /**
@@ -1053,15 +1062,14 @@ function groupTableRows_(orders, hasMoney, exclude) {
 }
 
 const TABLE_STYLE = {
-  width: 540, margin: 20, top: 84, bottom: 20, rowHeight: 30, fontSize: 13, font: 'Arial',
-  colWidths: [40, 0, 72, 104], // #, CTV (phần còn lại), Số đơn, Chiết khấu. Slides bắt mỗi cột ≥ 32pt.
+  margin: 20, top: 84, bottom: 20, rowHeight: 30, fontSize: 13, font: 'Arial',
   header: '#1F4E79', headerText: '#FFFFFF', top3: '#FFF4D6', zebra: ['#FFFFFF', '#F2F5F9'], border: '#D0D7E2',
-  money: '#157F3D', title: '#1F2937', sub: '#6B7280',
+  footer: '#E3EAF4', money: '#157F3D', title: '#1F2937', sub: '#6B7280',
 };
 
 /**
- * Chiều cao trang (pt) vừa đủ cho bảng có n dòng CTV. rowHeight 30 = chữ 13pt + lề trên dưới cố định của ô Slides (~14pt),
- * nên dòng không tự cao thêm.
+ * Chiều cao trang (pt) vừa đủ cho bảng có n dòng dưới dòng tiêu đề cột. rowHeight 30 = chữ 13pt + lề trên dưới cố định
+ * của ô Slides (~14pt), nên dòng không tự cao thêm.
  */
 function tableHeight_(n) {
   return TABLE_STYLE.top + (n + 1) * TABLE_STYLE.rowHeight + TABLE_STYLE.bottom;
@@ -1072,17 +1080,50 @@ function rgb_(hex) {
   return { red: (v >> 16 & 255) / 255, green: (v >> 8 & 255) / 255, blue: (v & 255) / 255 };
 }
 
-/** Lệnh Slides API (batchUpdate) vẽ tiêu đề + 1 bảng lên trang pageId (rộng TABLE_STYLE.width). Hàm thuần, không gọi Google. */
-function tableRequests_(pageId, title, sub, rows, hasMoney) {
+/**
+ * Mô tả bảng ảnh gửi nhóm CTV (#, CTV, Số đơn, Chiết khấu), từ { title, sub, rows: [{ rank, name, n, ck }], hasMoney }.
+ * Bảng đã có `head` (vd. bảng tổng kết) thì giữ nguyên.
+ */
+function tableSpec_(t) {
+  if (t.head) return t;
+  return {
+    title: t.title, sub: t.sub, width: 540,
+    head: t.hasMoney ? ['#', 'CTV', 'Số đơn', 'Chiết khấu'] : ['#', 'CTV', 'Số đơn'],
+    widths: t.hasMoney ? [40, 0, 72, 104] : [40, 0, 90],
+    align: t.hasMoney ? ['CENTER', 'START', 'END', 'END'] : ['CENTER', 'START', 'END'],
+    green: t.hasMoney ? [3] : [],
+    rows: t.rows.map(r => t.hasMoney ? [r.rank, r.name, String(r.n), formatVnd_(r.ck)] : [r.rank, r.name, String(r.n)]),
+    footer: null,
+  };
+}
+
+/** Bảng ảnh tổng kết gửi riêng cho anh: #, CTV, Số đơn, Tiền hàng, Chiết khấu, dòng Tổng ở cuối; xếp theo tiền hàng. */
+function summaryTableSpec_(title, orders, pending, hasMoney) {
+  const medals = ['🥇', '🥈', '🥉'];
+  const sum = orderSums_(orders);
+  return {
+    title: '📋 ' + title, sub: pendingText_(pending), width: 620,
+    head: hasMoney ? ['#', 'CTV', 'Số đơn', 'Tiền hàng', 'Chiết khấu'] : ['#', 'CTV', 'Số đơn'],
+    widths: hasMoney ? [40, 0, 72, 118, 108] : [40, 0, 90],
+    align: hasMoney ? ['CENTER', 'START', 'END', 'END', 'END'] : ['CENTER', 'START', 'END'],
+    green: hasMoney ? [4] : [],
+    rows: ctvTotals_(orders, hasMoney).map(([name, g], i) => [medals[i] || String(i + 1), name, String(g.n)]
+      .concat(hasMoney ? [formatVnd_(g.total), formatVnd_(g.ck)] : [])),
+    footer: ['', 'Tổng', String(orders.length)].concat(hasMoney ? [formatVnd_(sum.total), formatVnd_(sum.ck)] : []),
+  };
+}
+
+/**
+ * Lệnh Slides API (batchUpdate) vẽ tiêu đề + 1 bảng lên trang pageId theo mô tả spec
+ * ({ title, sub, width, head, widths (0 = phần còn lại), align, green, rows, footer }). Hàm thuần, không gọi Google.
+ */
+function tableRequests_(pageId, spec) {
   const S = TABLE_STYLE;
   const pt = v => ({ magnitude: v, unit: 'PT' });
   const color = hex => ({ opaqueColor: { rgbColor: rgb_(hex) } });
-  const inner = S.width - 2 * S.margin;
-  const head = hasMoney ? ['#', 'CTV', 'Số đơn', 'Chiết khấu'] : ['#', 'CTV', 'Số đơn'];
-  const fixed = hasMoney ? [S.colWidths[0], S.colWidths[2], S.colWidths[3]] : [S.colWidths[0], S.colWidths[2]];
-  const nameW = inner - fixed.reduce((a, b) => a + b, 0);
-  const widths = hasMoney ? [fixed[0], nameW, fixed[1], fixed[2]] : [fixed[0], nameW, fixed[1]];
-  const right = hasMoney ? [2, 3] : [2];
+  const inner = spec.width - 2 * S.margin;
+  const rest = inner - spec.widths.reduce((a, b) => a + b, 0);
+  const widths = spec.widths.map(w => w || rest);
   const reqs = [];
   const textBox = (id, text, y, h, size, bold, hex) => {
     reqs.push({ createShape: { objectId: id, shapeType: 'TEXT_BOX', elementProperties: { pageObjectId: pageId,
@@ -1091,11 +1132,13 @@ function tableRequests_(pageId, title, sub, rows, hasMoney) {
     reqs.push({ updateTextStyle: { objectId: id, textRange: { type: 'ALL' }, fields: 'bold,fontSize,fontFamily,foregroundColor',
       style: { bold, fontSize: pt(size), fontFamily: S.font, foregroundColor: color(hex) } } });
   };
-  textBox('tieuDe', title, 12, 36, 19, true, S.title);
-  textBox('phuDe', sub, 46, 26, 13, false, S.sub);
+  textBox('tieuDe', spec.title, 12, 36, 19, true, S.title);
+  textBox('phuDe', spec.sub, 46, 26, 13, false, S.sub);
 
-  const data = [head].concat(rows.map(r => hasMoney ? [r.rank, r.name, String(r.n), formatVnd_(r.ck)] : [r.rank, r.name, String(r.n)]));
-  reqs.push({ createTable: { objectId: 'bangCtv', rows: data.length, columns: head.length, elementProperties: { pageObjectId: pageId,
+  const data = [spec.head].concat(spec.rows, spec.footer ? [spec.footer] : []);
+  const last = data.length - 1;
+  const isFooter = r => !!spec.footer && r === last;
+  reqs.push({ createTable: { objectId: 'bangCtv', rows: data.length, columns: spec.head.length, elementProperties: { pageObjectId: pageId,
     size: { width: pt(inner), height: pt(data.length * S.rowHeight) },
     transform: { scaleX: 1, scaleY: 1, translateX: S.margin, translateY: S.top, unit: 'PT' } } } });
   widths.forEach((w, i) => reqs.push({ updateTableColumnProperties: { objectId: 'bangCtv', columnIndices: [i],
@@ -1105,21 +1148,22 @@ function tableRequests_(pageId, title, sub, rows, hasMoney) {
   reqs.push({ updateTableBorderProperties: { objectId: 'bangCtv', borderPosition: 'ALL', fields: 'tableBorderFill.solidFill.color,weight',
     tableBorderProperties: { tableBorderFill: { solidFill: { color: { rgbColor: rgb_(S.border) } } }, weight: pt(1) } } });
   data.forEach((row, r) => {
-    const fill = r === 0 ? S.header : r <= 3 ? S.top3 : S.zebra[r % 2];
-    reqs.push({ updateTableCellProperties: { objectId: 'bangCtv', tableRange: { location: { rowIndex: r, columnIndex: 0 }, rowSpan: 1, columnSpan: head.length },
+    const top3 = r >= 1 && r <= 3 && !isFooter(r);
+    const fill = r === 0 ? S.header : isFooter(r) ? S.footer : top3 ? S.top3 : S.zebra[r % 2];
+    reqs.push({ updateTableCellProperties: { objectId: 'bangCtv', tableRange: { location: { rowIndex: r, columnIndex: 0 }, rowSpan: 1, columnSpan: spec.head.length },
       fields: 'tableCellBackgroundFill.solidFill.color,contentAlignment',
       tableCellProperties: { tableCellBackgroundFill: { solidFill: { color: { rgbColor: rgb_(fill) } } }, contentAlignment: 'MIDDLE' } } });
     row.forEach((text, c) => {
       if (!text) return;
       const cell = { rowIndex: r, columnIndex: c };
       reqs.push({ insertText: { objectId: 'bangCtv', cellLocation: cell, text } });
-      const isMoney = hasMoney && c === 3 && r > 0;
+      const green = r > 0 && spec.green.includes(c);
       reqs.push({ updateTextStyle: { objectId: 'bangCtv', cellLocation: cell, textRange: { type: 'ALL' }, fields: 'bold,fontSize,fontFamily,foregroundColor',
-        style: { bold: r === 0 || isMoney || (r <= 3 && c === 1), fontSize: pt(S.fontSize), fontFamily: S.font,
-          foregroundColor: color(r === 0 ? S.headerText : isMoney ? S.money : S.title) } } });
-      if (right.includes(c) || c === 0) {
+        style: { bold: r === 0 || green || isFooter(r) || (top3 && c === 1), fontSize: pt(S.fontSize), fontFamily: S.font,
+          foregroundColor: color(r === 0 ? S.headerText : green ? S.money : S.title) } } });
+      if (spec.align[c] !== 'START') {
         reqs.push({ updateParagraphStyle: { objectId: 'bangCtv', cellLocation: cell, textRange: { type: 'ALL' },
-          style: { alignment: c === 0 ? 'CENTER' : 'END' }, fields: 'alignment' } });
+          style: { alignment: spec.align[c] }, fields: 'alignment' } });
       }
     });
   });
@@ -1392,34 +1436,61 @@ function periodOrders_(kind, n) {
     orders: data.orders.filter(o => o.date === key), all: data.orders, pending, hasMoney: data.hasMoney };
 }
 
-/** daysAgo: 0 = hôm nay, 1 = hôm qua. */
-function buildDailySummary_(daysAgo) {
-  const p = periodOrders_('day', daysAgo);
-  return summaryText_('Tổng kết đơn ' + p.label, p.orders, p.pending, p.hasMoney);
+/** Số liệu tổng kết: kind 'day' (n ngày trước) hoặc 'week' (n tuần trước, thứ 2–Chủ nhật), kèm tiêu đề. */
+function summaryPeriod_(kind, n) {
+  const p = periodOrders_(kind, n);
+  p.title = (kind === 'week' ? 'Đối soát ' : 'Tổng kết đơn ') + p.label;
+  return p;
 }
 
-/** Đối soát một tuần, thứ 2 đến Chủ nhật. weeksAgo: 0 = tuần này, 1 = tuần trước. */
-function buildWeekSummary_(weeksAgo) {
-  const p = periodOrders_('week', weeksAgo);
-  return summaryText_('Đối soát ' + p.label, p.orders, p.pending, p.hasMoney);
+/**
+ * Gửi tổng kết p (từ summaryPeriod_) cho các chat: ảnh bảng (tiêu đề trong chú thích), vẽ ảnh lỗi hoặc chưa có đơn
+ * thì gửi dạng chữ. Trả về danh sách lỗi gửi (rỗng = gửi được hết).
+ */
+function deliverSummary_(p, chatIds) {
+  const token = PropertiesService.getScriptProperties().getProperty(PROP.BOT_TOKEN);
+  let photo = null;
+  let note = '';
+  if (p.orders.length) {
+    try {
+      photo = renderTableImage_(summaryTableSpec_(p.title, p.orders, p.pending, p.hasMoney));
+    } catch (err) {
+      note = '⚠️ Không vẽ được ảnh bảng (' + err.message + '), gửi dạng chữ.\n\n';
+    }
+  }
+  const text = note + summaryText_(p.title, p.orders, p.pending, p.hasMoney);
+  const errors = [];
+  chatIds.forEach(id => {
+    try {
+      if (photo) zaloCall_(token, 'sendPhoto', { chat_id: id, photo, caption: '📋 ' + p.title });
+      else splitText_(text, BOT.MAX_TEXT).forEach(part => zaloCall_(token, 'sendMessage', { chat_id: id, text: part }));
+    } catch (err) {
+      errors.push(id + ': ' + err.message);
+    }
+  });
+  return errors;
 }
 
-/** Xem riêng 1 CTV trong một ngày/tuần (mặc định tuần này). */
-function buildCtvDetail_(query, period) {
-  if (!query) return CTV_HELP;
-  const p = periodOrders_(period.kind, period.n);
-  const pick = pickCtv_(p.orders.map(o => o.ctv), query);
-  if (pick.many) {
-    return 'Có ' + pick.many.length + ' CTV khớp "' + query + '":\n' + pick.many.slice(0, 20).map(n => '• ' + n).join('\n') +
-      '\nAnh gõ rõ tên hơn, ví dụ "ctv ' + pick.many[0] + '".';
+/** Trả lời "hôm nay", "tuần trước"...: gửi ảnh bảng cho chatId. '' = đã gửi; gửi ảnh lỗi thì trả chữ để bot gửi. */
+function replySummary_(kind, n, chatId) {
+  const p = summaryPeriod_(kind, n);
+  const errors = deliverSummary_(p, [chatId]);
+  return errors.length ? '⚠️ Gửi ảnh lỗi: ' + errors[0].replace(/^[^:]*: /, '') + '\n\n' + summaryText_(p.title, p.orders, p.pending, p.hasMoney) : '';
+}
+
+/** Gửi tổng kết cho mọi người nhận. Trả về danh sách lỗi (rỗng = gửi được hết). */
+function sendSummaryToAll_(kind, n) {
+  const props = PropertiesService.getScriptProperties();
+  const chats = botChats_();
+  if (!props.getProperty(PROP.BOT_TOKEN) || !chats.length) return ['Chưa cài bot hoặc chưa có người nhận (menu Đơn Zalo → Bot Zalo → Cài bot).'];
+  let p;
+  try {
+    p = summaryPeriod_(kind, n);
+  } catch (err) {
+    return sendToAll_('❌ Không làm được tổng kết đơn:\n' + err.message);
   }
-  if (pick.none) {
-    // Có trong tab đơn hàng nhưng chưa có đơn trong khoảng này (ví dụ đầu tuần mới): gợi ý xem khoảng trước.
-    const other = pickCtv_(p.all.map(o => o.ctv), query);
-    return ctvMissingText_(query, other.name || '', p.label, period);
-  }
-  const key = ctvKey_(pick.name);
-  return ctvDetailText_(pick.name, p.label, p.orders.filter(o => ctvKey_(o.ctv) === key), p.hasMoney, period.kind === 'week');
+  const names = new Map(chats.map(c => [String(c.id), c.name || c.id]));
+  return deliverSummary_(p, chats.map(c => String(c.id))).map(e => e.replace(/^([^:]*)/, id => names.get(id) || id));
 }
 
 const CHECK_SHEET = 'Check Đơn CTV';
@@ -1528,13 +1599,7 @@ function guiTongKetNgay() {
   try { ensureBotTriggers_(); } catch (err) { console.error(err); } // tự sửa lịch cho bản cài trước đây
   // Chạy lúc rạng sáng thì tổng kết ngày hôm trước (đã trọn ngày).
   const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
-  let text;
-  try {
-    text = buildDailySummary_(hour < 12 ? 1 : 0);
-  } catch (err) {
-    text = '❌ Không làm được tổng kết đơn:\n' + err.message;
-  }
-  const errors = sendToAll_(text);
+  const errors = sendSummaryToAll_('day', hour < 12 ? 1 : 0);
   if (errors.length) throw new Error('Gửi tổng kết qua Bot Zalo lỗi: ' + errors.join(' | '));
 }
 
@@ -1550,7 +1615,7 @@ function guiTongKetTuMenu() {
   requireBotScopes_();
   const ui = SpreadsheetApp.getUi();
   ensureBotTriggers_();
-  const errors = sendToAll_(buildDailySummary_());
+  const errors = sendSummaryToAll_('day', 0);
   ui.alert(errors.length ? 'Chưa gửi được:\n' + errors.join('\n') : 'Đã gửi tổng kết hôm nay qua Bot Zalo. Anh mở Zalo xem nhé.');
 }
 
@@ -1772,10 +1837,10 @@ function botReply_(text, chatId) {
   }
   if (c.cmd === 'pickgroup') return pickPendingGroup_();
   if (c.cmd === 'exclude' || c.cmd === 'include') return editGroupExclude_(c.cmd, c.names);
-  if (c.cmd === 'today') return buildDailySummary_(0);
-  if (c.cmd === 'yesterday') return buildDailySummary_(1);
-  if (c.cmd === 'week') return buildWeekSummary_(0);
-  if (c.cmd === 'lastweek') return buildWeekSummary_(1);
+  if (c.cmd === 'today') return replySummary_('day', 0, chatId);
+  if (c.cmd === 'yesterday') return replySummary_('day', 1, chatId);
+  if (c.cmd === 'week') return replySummary_('week', 0, chatId);
+  if (c.cmd === 'lastweek') return replySummary_('week', 1, chatId);
   if (c.cmd === 'search') return buildSearch_(c.arg);
   if (c.cmd === 'ctv') return buildCtvDetail_(c.arg, c.period);
   if (c.cmd === 'check') return sendCheckPdf_(c.arg, chatId);
@@ -1804,7 +1869,8 @@ function renderTableImage_(table) {
     try { return fn(); } catch (err) { throw new Error(what + ': ' + (err && err.message || err)); }
   };
   // Slides API không cho đặt khổ trang: tạo PowerPoint trống đúng khổ (cao vừa số CTV), nhập vào Drive thành Google Slides.
-  const parts = pptxParts_(TABLE_STYLE.width, tableHeight_(table.rows.length));
+  const spec = tableSpec_(table);
+  const parts = pptxParts_(spec.width, tableHeight_(spec.rows.length + (spec.footer ? 1 : 0)));
   const pptx = Utilities.zip(Object.keys(parts).map(p => Utilities.newBlob(parts[p], 'application/xml', p)), 'bang.pptx')
     .setContentType(PPTX_MIME);
   const name = 'Bot Zalo – bảng tạm (tự xóa)';
@@ -1816,7 +1882,7 @@ function renderTableImage_(table) {
     const slide = pres.slides[0];
     const clear = (slide.pageElements || []).map(e => ({ deleteObject: { objectId: e.objectId } }));
     call('Google Slides', () => Slides.Presentations.batchUpdate(
-      { requests: clear.concat(tableRequests_(slide.objectId, table.title, table.sub, table.rows, table.hasMoney)) }, file.id));
+      { requests: clear.concat(tableRequests_(slide.objectId, spec)) }, file.id));
     const thumb = call('Google Slides', () => Slides.Presentations.Pages.getThumbnail(file.id, slide.objectId,
       { 'thumbnailProperties.mimeType': 'PNG', 'thumbnailProperties.thumbnailSize': 'LARGE' }));
     return UrlFetchApp.fetch(thumb.contentUrl).getBlob().setName('chiet-khau.png');
