@@ -195,6 +195,7 @@ Thử ngay: **Đơn Zalo → Bot Zalo → Gửi tổng kết hôm nay ngay**. Mu
 | `hôm nay` / `hôm qua` (hoặc `hn` / `hq`) | Tổng kết ngày: số đơn, tiền hàng, chiết khấu CTV theo từng CTV |
 | `tuần này` / `tuần trước` | Đối soát CTV từ thứ 2 đến Chủ nhật, để thanh toán |
 | `ctv Lan`, `ctv Lan tuần trước`, `ctv Lan hôm qua` | Riêng 1 CTV (mặc định tuần này): tổng số đơn, tiền hàng, chiết khấu, chia theo từng ngày. Gõ một phần tên, không dấu cũng được; khớp nhiều CTV thì bot liệt kê tên để gõ rõ hơn |
+| `check đơn ctv: Lan` (hoặc `check Lan`) | File **PDF** của tab Check Đơn CTV cho CTV đó (mọi đơn của CTV đang có trong tab đơn hàng), gửi riêng cho anh kèm tổng số đơn, tiền hàng, chiết khấu. Bot tạm đổi ô chọn CTV (B1) rồi đổi lại như cũ. Không gửi vào nhóm vì file có SĐT, địa chỉ khách |
 | `tìm 0912345678`, `tìm phenika` (hoặc gửi riêng SĐT) | Tối đa 5 đơn khớp, mới nhất trước, kèm Mã Đơn, ngày, CTV, tiền và nội dung đơn. Tìm cả tin còn chờ ở tab Cần kiểm tra |
 | `gửi nhóm hôm qua` / `gửi nhóm hôm nay` / `gửi nhóm tuần` / `gửi nhóm tuần trước` | Bản xem trước bảng chiết khấu sẽ gửi vào nhóm CTV. Nhắn `ok` trong 30 phút thì bot mới gửi vào nhóm, `hủy` để bỏ |
 | `bỏ nhóm Hoa, Cúc` / `thêm nhóm Cúc` / `bỏ nhóm` | Không đưa các CTV này vào tin gửi nhóm (số liệu của họ chỉ hiện trong bản xem trước để anh gửi riêng) / đưa lại / xem danh sách |

@@ -1422,6 +1422,65 @@ function buildCtvDetail_(query, period) {
   return ctvDetailText_(pick.name, p.label, p.orders.filter(o => ctvKey_(o.ctv) === key), p.hasMoney, period.kind === 'week');
 }
 
+const CHECK_SHEET = 'Check Đơn CTV';
+
+/** Tên file PDF gửi Zalo: bỏ ký tự không dùng được trong tên file. */
+function checkFileName_(name) {
+  return 'Check đơn - ' + String(name).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
+}
+
+/**
+ * Gửi file PDF tab Check Đơn CTV của 1 CTV cho chatId: tạm đổi ô B1 (ô chọn CTV) sang CTV đó, xuất PDF,
+ * rồi đổi B1 về như cũ. Trả về chữ để bot trả lời ('' nếu đã gửi file).
+ */
+function sendCheckPdf_(query, chatId) {
+  if (!query) return CHECK_HELP;
+  const ss = getSpreadsheet_();
+  const sheet = ss.getSheetByName(CHECK_SHEET);
+  if (!sheet) return 'Không thấy tab "' + CHECK_SHEET + '" trong Sheet.';
+  const pick = pickCtv_(readOrders_(ss).orders.map(o => o.ctv), query);
+  if (pick.many) {
+    return 'Có ' + pick.many.length + ' CTV khớp "' + query + '":\n' + pick.many.slice(0, 20).map(n => '• ' + n).join('\n') +
+      '\nAnh gõ rõ tên hơn, ví dụ "check đơn ctv: ' + pick.many[0] + '".';
+  }
+  if (pick.none) return 'Không thấy CTV nào tên "' + query + '" trong tab đơn hàng.';
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return 'Sheet đang bận (đang ghi đơn), anh nhắn lại sau ít phút nhé.';
+  let pdf;
+  let summary;
+  const cell = sheet.getRange('B1');
+  const before = cell.getValue();
+  try {
+    cell.setValue(pick.name);
+    SpreadsheetApp.flush();
+    const orders = sheet.getRange(2, 2, Math.max(1, sheet.getLastRow() - 1), 1).getValues()
+      .filter(r => String(r[0]).trim() && String(r[0]) !== 'Không có đơn hàng').length;
+    if (!orders) return '👤 ' + pick.name + ': không có đơn nào trong tab đơn hàng.';
+    const total = moneyValue_(sheet.getRange('F3').getValue());
+    const ck = moneyValue_(sheet.getRange('G3').getValue());
+    summary = '📄 Check đơn ' + pick.name + ': ' + orders + ' đơn – tiền hàng ' + formatVnd_(total) + ' – CK ' + formatVnd_(ck) +
+      '\n(mọi đơn của CTV này đang có trong tab đơn hàng)';
+    // Xuất đúng vùng A1:G (bảng đơn + ô tổng), khổ A4 dọc, vừa chiều ngang, lặp dòng tiêu đề mỗi trang.
+    const url = 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=pdf&gid=' + sheet.getSheetId() +
+      '&r1=0&c1=0&r2=' + (orders + 1) + '&c2=7&size=A4&portrait=true&fitw=true&gridlines=false&printtitle=false' +
+      '&sheetnames=false&pagenum=CENTER&fzr=true&top_margin=0.5&bottom_margin=0.5&left_margin=0.4&right_margin=0.4';
+    const res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) return '❌ Không xuất được PDF (HTTP ' + res.getResponseCode() + ').\n' + summary;
+    pdf = res.getBlob().setName(checkFileName_(pick.name)).setContentType('application/pdf');
+  } finally {
+    try { cell.setValue(before); SpreadsheetApp.flush(); } catch (err) { console.error('Không đổi lại được ô B1: ' + err); }
+    lock.releaseLock();
+  }
+  try {
+    zaloCall_(PropertiesService.getScriptProperties().getProperty(PROP.BOT_TOKEN), 'sendFile',
+      { chat_id: chatId, file: pdf, file_name: pdf.getName(), caption: summary });
+  } catch (err) {
+    return '❌ Không gửi được file PDF: ' + err.message + '\n' + summary;
+  }
+  return '';
+}
+
 /** Tìm đơn ở tab đơn hàng và các tin còn chờ ở tab Cần kiểm tra. */
 function buildSearch_(query) {
   const ss = getSpreadsheet_();
@@ -1639,7 +1698,7 @@ function tatBotZalo() {
 // ----- Trả lời khi người dùng nhắn bot -----
 
 /**
- * Tin người dùng nhắn → { cmd: 'today' | 'yesterday' | 'week' | 'lastweek' | 'search' | 'ctv' | 'group' | 'confirm' | 'cancel'
+ * Tin người dùng nhắn → { cmd: 'today' | 'yesterday' | 'week' | 'lastweek' | 'search' | 'ctv' | 'check' | 'group' | 'confirm' | 'cancel'
  * | 'pickgroup' | 'help', arg, period }.
  * Không phân biệt dấu, hoa/thường, dấu "/" đầu. Gửi riêng một số điện thoại cũng là tìm.
  */
@@ -1662,6 +1721,9 @@ function parseBotCommand_(text) {
     const names = raw.replace(/^\S+\s+\S+\s*/, '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
     return { cmd: ex[1] === 'bo' ? 'exclude' : 'include', names };
   }
+  // "check đơn ctv: Trà", "check don Trà", "check Trà": gửi PDF tab Check Đơn CTV của CTV đó.
+  const chk = /^\s*\/?check(?:\s*[đd][ơo]n(?![\p{L}\d]))?(?:\s*ctv(?![\p{L}\d]))?\s*[:：\-]?\s*/iu.exec(raw);
+  if (chk && /^check( |$)/.test(t)) return { cmd: 'check', arg: raw.slice(chk[0].length).trim() };
   if (/^ctv( |$)/.test(t)) {
     const all = t.replace(/^ctv ?/, '');
     let rest = all;
@@ -1688,10 +1750,13 @@ function parseBotCommand_(text) {
 const BOT_HELP = 'Bot đơn hàng hiểu các tin sau:\n' +
   '• hôm nay / hôm qua: tổng kết đơn trong ngày\n' +
   '• tuần này / tuần trước: đối soát CTV từ thứ 2 đến Chủ nhật\n' +
+  '• check đơn ctv: <tên>: gửi file PDF tab Check Đơn CTV của CTV đó (mọi đơn đang có trong DATA)\n' +
   '• ctv <tên>: số đơn, tiền và chiết khấu của 1 CTV tuần này, chia theo ngày (thêm "tuần trước" / "hôm nay" / "hôm qua" ở cuối để đổi khoảng)\n' +
   '• tìm <SĐT hoặc chữ trong đơn>: tìm đơn, ví dụ "tìm 0912345678" hoặc "tìm phenika"\n' +
   '• gửi nhóm hôm qua / hôm nay / tuần / tuần trước: gửi bảng chiết khấu vào nhóm CTV (xem trước, nhắn "ok" mới gửi)\n' +
   '• bỏ nhóm <tên, tên>: không đưa các CTV này vào tin gửi nhóm; thêm nhóm <tên>: đưa lại; bỏ nhóm: xem danh sách';
+
+const CHECK_HELP = 'Nhắn "check đơn ctv:" và tên CTV, ví dụ "check đơn ctv: Lan". Gõ một phần tên, không dấu cũng được.';
 
 const CTV_HELP = 'Nhắn "ctv" và tên CTV, ví dụ "ctv Lan" (tuần này) hoặc "ctv Lan tuần trước". Gõ một phần tên, không dấu cũng được.';
 
@@ -1713,6 +1778,7 @@ function botReply_(text, chatId) {
   if (c.cmd === 'lastweek') return buildWeekSummary_(1);
   if (c.cmd === 'search') return buildSearch_(c.arg);
   if (c.cmd === 'ctv') return buildCtvDetail_(c.arg, c.period);
+  if (c.cmd === 'check') return sendCheckPdf_(c.arg, chatId);
   return BOT_HELP;
 }
 

@@ -254,6 +254,16 @@ eq(parseBotCommand_('ctv'), { cmd: 'ctv', arg: '', period: W0 }, 'ctv không tê
 eq(parseBotCommand_('ctv tuần'), { cmd: 'ctv', arg: '', period: W0 }, 'ctv chỉ có thời gian');
 eq(cmdOf('ctvabc'), 'help', 'ctv phải cách tên');
 
+eq(parseBotCommand_('check đơn ctv: Lan'), { cmd: 'check', arg: 'Lan' }, 'check đơn ctv: <tên>');
+eq(parseBotCommand_('Check Đơn CTV Ngô Hà'), { cmd: 'check', arg: 'Ngô Hà' }, 'check đơn ctv không có dấu hai chấm');
+eq(parseBotCommand_('check don ctv:Bảo-Khánh Linh'), { cmd: 'check', arg: 'Bảo-Khánh Linh' }, 'check không dấu, dính tên');
+eq(parseBotCommand_('check Hoa❤️'), { cmd: 'check', arg: 'Hoa❤️' }, 'check <tên>');
+eq(parseBotCommand_('check đơn ctv'), { cmd: 'check', arg: '' }, 'check thiếu tên');
+eq(cmdOf('checkin'), 'help', 'check phải cách tên');
+eq(parseBotCommand_('check Dona'), { cmd: 'check', arg: 'Dona' }, 'tên bắt đầu bằng "Don" không bị cắt');
+eq(parseBotCommand_('check ctvien'), { cmd: 'check', arg: 'ctvien' }, 'tên bắt đầu bằng "ctv" không bị cắt');
+eq(checkFileName_('Hoa❤️'), 'Check đơn - Hoa❤️.pdf', 'tên file PDF');
+eq(checkFileName_('A/B: C'), 'Check đơn - A B C.pdf', 'bỏ ký tự cấm trong tên file');
 const NAMES = ['Ngô Hà', 'Nguyễn Thị Hạnh', 'Lê Thu Hằng', 'Lê Văn Tùng', 'Hoa❤️', 'Bảo-Khánh Linh', 'Ngô Hà'];
 eq(pickCtv_(NAMES, 'ha'), { name: 'Ngô Hà' }, 'trùng nguyên chữ thắng chứa chuỗi');
 eq(pickCtv_(NAMES, 'Ngô Hà'), { name: 'Ngô Hà' }, 'trùng cả tên');
